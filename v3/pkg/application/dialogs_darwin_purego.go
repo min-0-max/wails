@@ -318,6 +318,33 @@ func releaseOpenPanelDelegate(delegate id) {
 	delegate.send("release")
 }
 
+// setOpenPanelFilter gives the panel a new open panel delegate, which the caller releases once the panel closes, and
+// filters the panel's files by the extensions. The panel limits its files to content types only when every extension
+// has one. An extension without one, such as tar.gz, leaves the panel without a type restriction, and the delegate
+// filters by the suffix: a restriction to the content types of the other extensions would hide the files of that
+// extension.
+func setOpenPanelFilter(panel id, extensions []string) id {
+	delegate := newOpenPanelDelegate(extensions)
+	panel.send("setDelegate:", delegate)
+
+	filterTypes := class("NSMutableArray").send("array")
+	utTypeClass := class("UTType")
+	for _, ext := range extensions {
+		if ext == "" {
+			continue
+		}
+		ut := utTypeClass.send("typeWithFilenameExtension:", nsString(ext))
+		if ut.isNil() {
+			return delegate
+		}
+		filterTypes.send("addObject:", ut)
+	}
+	if get[int](filterTypes, "count") > 0 {
+		panel.send("setAllowedContentTypes:", filterTypes)
+	}
+	return delegate
+}
+
 // ---------------------------------------------------------------------------
 // Open file dialog (NSOpenPanel)
 // ---------------------------------------------------------------------------
@@ -372,26 +399,7 @@ func (m *macosOpenFileDialog) show() (chan string, error) {
 
 	var delegate id
 	if filterPatterns != "" {
-		extensions := strings.Split(filterPatterns, ";")
-		delegate = newOpenPanelDelegate(extensions)
-		panel.send("setDelegate:", delegate)
-
-		// UTType-based content type filtering (macOS 11+). Any extension that
-		// does not resolve to a UTType is skipped.
-		filterTypes := class("NSMutableArray").send("array")
-		utTypeClass := class("UTType")
-		for _, ext := range extensions {
-			if ext == "" {
-				continue
-			}
-			ut := utTypeClass.send("typeWithFilenameExtension:", nsString(ext))
-			if !ut.isNil() {
-				filterTypes.send("addObject:", ut)
-			}
-		}
-		if get[int](filterTypes, "count") > 0 {
-			panel.send("setAllowedContentTypes:", filterTypes)
-		}
+		delegate = setOpenPanelFilter(panel, strings.Split(filterPatterns, ";"))
 	}
 
 	if m.dialog.message != "" {
