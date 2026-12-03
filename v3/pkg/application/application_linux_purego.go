@@ -31,7 +31,6 @@ type linuxApp struct {
 	windowMap     map[windowPointer]uint
 	windowMapLock sync.Mutex
 
-
 	icon pointer
 }
 
