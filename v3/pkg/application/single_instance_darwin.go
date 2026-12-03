@@ -51,8 +51,8 @@ func (l *darwinLock) notify(data string) error {
 	return nil
 }
 
-//export handleSecondInstanceData
-func handleSecondInstanceData(secondInstanceMessage *C.char) {
+//export goHandleSecondInstanceData
+func goHandleSecondInstanceData(secondInstanceMessage *C.char) {
 	message := C.GoString(secondInstanceMessage)
 	secondInstanceBuffer <- message
 }

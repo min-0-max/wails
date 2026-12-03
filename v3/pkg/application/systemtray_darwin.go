@@ -6,6 +6,7 @@ package application
 #cgo CFLAGS: -mmacosx-version-min=12.0 -x objective-c
 #cgo LDFLAGS: -framework Cocoa -framework WebKit
 
+#include "mainthread_darwin.h"
 #include <stdlib.h>
 #include "Cocoa/Cocoa.h"
 #include "menuitem_darwin.h"
@@ -13,18 +14,22 @@ package application
 
 // Show the system tray icon
 static void systemTrayShow(void* nsStatusItem) {
-    dispatch_async(dispatch_get_main_queue(), ^{
-		// Get the NSStatusItem
-        NSStatusItem *statusItem = (NSStatusItem *)nsStatusItem;
-        [statusItem setVisible:YES];
+    wailsRunOnMain(^{
+        dispatch_async(dispatch_get_main_queue(), ^{
+    		// Get the NSStatusItem
+            NSStatusItem *statusItem = (NSStatusItem *)nsStatusItem;
+            [statusItem setVisible:YES];
+        });
     });
 }
 
 // Hide the system tray icon
 static void systemTrayHide(void* nsStatusItem) {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        NSStatusItem *statusItem = (NSStatusItem *)nsStatusItem;
-        [statusItem setVisible:NO];
+    wailsRunOnMain(^{
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSStatusItem *statusItem = (NSStatusItem *)nsStatusItem;
+            [statusItem setVisible:NO];
+        });
     });
 }
 
@@ -181,26 +186,26 @@ func (s *macosSystemTray) lastClickedScreenBounds() Rect {
 	}
 }
 
-// systrayMenuDisplayedCallback is the //export entry point for the menu
+// goSystrayMenuDisplayedCallback is the //export entry point for the menu
 // open/close notification; the logic lives in systrayMenuDisplayed.
 //
-//export systrayMenuDisplayedCallback
-func systrayMenuDisplayedCallback(id C.long, displayed C.int) {
+//export goSystrayMenuDisplayedCallback
+func goSystrayMenuDisplayedCallback(id C.long, displayed C.int) {
 	systrayMenuDisplayed(uint(id), int(displayed))
 }
 
-// systrayPreClickCallback is the //export entry point called from the NSEvent
+// goSystrayPreClickCallback is the //export entry point called from the NSEvent
 // local monitor BEFORE the button processes the mouse-down; the logic lives in
 // systrayPreClick.
 //
-//export systrayPreClickCallback
-func systrayPreClickCallback(id C.long, buttonID C.int) C.int {
+//export goSystrayPreClickCallback
+func goSystrayPreClickCallback(id C.long, buttonID C.int) C.int {
 	return C.int(systrayPreClick(uint(id), int(buttonID)))
 }
 
-// systrayClickCallback is the //export entry point for a processed tray click.
+// goSystrayClickCallback is the //export entry point for a processed tray click.
 //
-//export systrayClickCallback
-func systrayClickCallback(id C.long, buttonID C.int) {
+//export goSystrayClickCallback
+func goSystrayClickCallback(id C.long, buttonID C.int) {
 	systrayClick(uint(id), int(buttonID))
 }
