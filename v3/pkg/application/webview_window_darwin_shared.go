@@ -25,6 +25,18 @@ func (w *macosWebviewWindow) applyWindowButtonStates() {
 	w.setMaximiseButtonState(states.zoom)
 }
 
+// showByApplication hands the show of a standard window to
+// MacOptions.WindowShow and reports whether it did. A panel and a notch window
+// keep their own show.
+func (w *macosWebviewWindow) showByApplication() bool {
+	show := globalApplication.options.Mac.WindowShow
+	if show == nil || w.parent.notchWindow != nil || w.parent.options.Mac.WindowClass != MacWindowClassWindow {
+		return false
+	}
+	show(w.nsWindow)
+	return true
+}
+
 func (w *macosWebviewWindow) handleKeyEvent(acceleratorString string) {
 	// Parse acceleratorString
 	accelerator, err := parseAccelerator(acceleratorString)

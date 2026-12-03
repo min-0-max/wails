@@ -1450,8 +1450,10 @@ func (w *macosWebviewWindow) getScreen() (*Screen, error) {
 }
 
 func (w *macosWebviewWindow) show() {
-	animated, duration := w.notchAnimation()
-	C.windowShow(w.nsWindow, C.bool(animated), C.double(duration))
+	if !w.showByApplication() {
+		animated, duration := w.notchAnimation()
+		C.windowShow(w.nsWindow, C.bool(animated), C.double(duration))
+	}
 	w.setHasShadow(!w.parent.options.Mac.DisableShadow)
 }
 
