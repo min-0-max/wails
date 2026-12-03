@@ -1534,6 +1534,7 @@ func onKeyPressEvent(_ *_Ctype_GtkWidget, event *_Ctype_GdkEventKey, userData _C
 		if !repeat {
 			windowKeyEvents <- &windowKeyEvent{
 				windowId:          windowID,
+				lifetimeID:        globalApplication.Window.lifetimeID(windowID),
 				acceleratorString: accelerator,
 			}
 		}
@@ -1608,8 +1609,9 @@ func sendMessageToBackend(contentManager *_Ctype_WebKitUserContentManager, resul
 	msg = _Cfunc_GoString(message)
 	defer _Cfunc_g_free(_Ctype_gpointer(message))
 	windowMessageBuffer <- &windowMessage{
-		windowId: thisWindowID,
-		message:  msg,
+		windowId:   thisWindowID,
+		lifetimeID: globalApplication.Window.lifetimeID(thisWindowID),
+		message:    msg,
 		originInfo: &OriginInfo{
 			Origin: origin,
 		},
