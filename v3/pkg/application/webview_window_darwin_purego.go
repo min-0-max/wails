@@ -989,6 +989,9 @@ func (w *macosWebviewWindow) show() {
 		w.showNotch()
 		return
 	}
+	if w.showByApplication() {
+		return
+	}
 	// cgo windowShow is makeKeyAndOrderFront: only — Show() must not steal
 	// application focus from other apps. Non-activating panels only order front.
 	runOnMain(func() {

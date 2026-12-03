@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"time"
+	"unsafe"
 
 	"github.com/wailsapp/wails/v3/internal/assetserver"
 )
@@ -273,6 +274,10 @@ type MacOptions struct {
 	ActivationPolicy ActivationPolicy
 	// If set to true, the application will terminate when the last window is closed.
 	ApplicationShouldTerminateAfterLastWindowClosed bool
+	// WindowShow, when set, does what Show does to a standard window, in place of
+	// making it key and ordering it front: the application decides where the window
+	// goes. It receives the NSWindow. A panel and a notch window keep their own show.
+	WindowShow func(window unsafe.Pointer)
 }
 
 /****** Windows Options *******/
