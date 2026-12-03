@@ -6,6 +6,7 @@ package application
 #cgo CFLAGS: -mmacosx-version-min=10.13
 #cgo LDFLAGS: -framework Carbon
 
+#include "mainthread_darwin.h"
 #include <Carbon/Carbon.h>
 
 extern void globalShortcutCallback(int id);
@@ -39,20 +40,24 @@ static void installHotKeyHandler(void) {
 // registerHotKey binds (keyCode, modifiers) to id and returns the OSStatus.
 // On success *outRef receives the hot key reference used to unregister later.
 static int registerHotKey(unsigned int keyCode, unsigned int modifiers, int id, EventHotKeyRef *outRef) {
-    installHotKeyHandler();
-    EventHotKeyID hkID;
-    hkID.signature = 'WLgs'; // "Wails global shortcut"
-    hkID.id = (unsigned int)id;
-    OSStatus status = RegisterEventHotKey(keyCode, modifiers, hkID,
-                                          GetApplicationEventTarget(), 0, outRef);
-    return (int)status;
+    return WAILS_ON_MAIN_RESULT(int, ^int (void) {
+        installHotKeyHandler();
+        EventHotKeyID hkID;
+        hkID.signature = 'WLgs'; // "Wails global shortcut"
+        hkID.id = (unsigned int)id;
+        OSStatus status = RegisterEventHotKey(keyCode, modifiers, hkID,
+                                              GetApplicationEventTarget(), 0, outRef);
+        return (int)status;
+    });
 }
 
 static int unregisterHotKey(EventHotKeyRef ref) {
-    if (ref == NULL) {
-        return 0;
-    }
-    return (int)UnregisterEventHotKey(ref);
+    return WAILS_ON_MAIN_RESULT(int, ^int (void) {
+        if (ref == NULL) {
+            return 0;
+        }
+        return (int)UnregisterEventHotKey(ref);
+    });
 }
 
 // scanLayoutForChar returns the first virtual key code that produces target
@@ -84,28 +89,30 @@ static int scanLayoutForChar(const UCKeyboardLayout *layout, unsigned short targ
 // on non-QWERTY layouts (AZERTY, QWERTZ, Dvorak, ...) rather than the fixed
 // ANSI/QWERTY position.
 static int keyCodeForChar(unsigned short target) {
-    TISInputSourceRef src = TISCopyCurrentKeyboardLayoutInputSource();
-    if (src == NULL) {
-        return -1;
-    }
-    CFDataRef data = (CFDataRef)TISGetInputSourceProperty(src, kTISPropertyUnicodeKeyLayoutData);
-    if (data == NULL) {
-        // Some input sources (for example IME-based ones) expose no Unicode
-        // layout data. Fall back to an ASCII-capable layout so letters resolve.
-        CFRelease(src);
-        src = TISCopyCurrentASCIICapableKeyboardLayoutInputSource();
+    return WAILS_ON_MAIN_RESULT(int, ^int (void) {
+        TISInputSourceRef src = TISCopyCurrentKeyboardLayoutInputSource();
         if (src == NULL) {
             return -1;
         }
-        data = (CFDataRef)TISGetInputSourceProperty(src, kTISPropertyUnicodeKeyLayoutData);
+        CFDataRef data = (CFDataRef)TISGetInputSourceProperty(src, kTISPropertyUnicodeKeyLayoutData);
         if (data == NULL) {
+            // Some input sources (for example IME-based ones) expose no Unicode
+            // layout data. Fall back to an ASCII-capable layout so letters resolve.
             CFRelease(src);
-            return -1;
+            src = TISCopyCurrentASCIICapableKeyboardLayoutInputSource();
+            if (src == NULL) {
+                return -1;
+            }
+            data = (CFDataRef)TISGetInputSourceProperty(src, kTISPropertyUnicodeKeyLayoutData);
+            if (data == NULL) {
+                CFRelease(src);
+                return -1;
+            }
         }
-    }
-    int code = scanLayoutForChar((const UCKeyboardLayout *)CFDataGetBytePtr(data), target);
-    CFRelease(src);
-    return code;
+        int code = scanLayoutForChar((const UCKeyboardLayout *)CFDataGetBytePtr(data), target);
+        CFRelease(src);
+        return code;
+    });
 }
 */
 import "C"
@@ -185,8 +192,8 @@ func (g *macosGlobalShortcuts) unregister(id int) error {
 	return nil
 }
 
-//export globalShortcutCallback
-func globalShortcutCallback(id C.int) {
+//export goGlobalShortcutCallback
+func goGlobalShortcutCallback(id C.int) {
 	if globalApplication != nil && globalApplication.GlobalShortcut != nil {
 		globalApplication.GlobalShortcut.dispatch(int(id))
 	}
