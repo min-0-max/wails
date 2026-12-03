@@ -622,7 +622,7 @@ func (w *macosWebviewWindow) createWindow(options WebviewWindowOptions) {
 	}
 
 	win := windowClass.send("alloc").send("initWithContentRect:styleMask:backing:defer:",
-		rect(0, 0, CGFloat(width-1), CGFloat(height-1)), uint(styleMask), uint(backingBuffered), false)
+		rect(0, 0, CGFloat(width), CGFloat(height)), uint(styleMask), uint(backingBuffered), false)
 	w.nsWindow = unsafe.Pointer(win.ptr())
 
 	// cgo's WebviewWindow initWithContentRect: override applies these to every
@@ -650,7 +650,7 @@ func (w *macosWebviewWindow) createWindow(options WebviewWindowOptions) {
 	windowImplCache.Store(w.parent.id, w)
 
 	// Content view (owned by the window after setContentView:).
-	view := class("NSView").send("alloc").send("initWithFrame:", rect(0, 0, CGFloat(width-1), CGFloat(height-1)))
+	view := class("NSView").send("alloc").send("initWithFrame:", rect(0, 0, CGFloat(width), CGFloat(height)))
 	const autoWidth, autoHeight = 1 << 1, 1 << 4
 	view.send("setAutoresizingMask:", uint(autoWidth|autoHeight))
 	applyContentLayer(view, macCreationContentLayer(options.Frameless, cornerSquare, options.Mac.CornerRadius), options.Mac.CornerRadius)
@@ -874,7 +874,7 @@ func registerDragViewClass() id {
 func (w *macosWebviewWindow) installFileDropView(contentView id, width, height int) {
 	const autoWidth, autoHeight = 1 << 1, 1 << 4
 	dragView := registerDragViewClass().send("alloc").
-		send("initWithFrame:", rect(0, 0, CGFloat(width-1), CGFloat(height-1)))
+		send("initWithFrame:", rect(0, 0, CGFloat(width), CGFloat(height)))
 	dragView.send("setAutoresizingMask:", uint(autoWidth|autoHeight))
 	dragView.send("registerForDraggedTypes:",
 		class("NSArray").send("arrayWithObject:", nsString(nsFilenamesPboardType)))
