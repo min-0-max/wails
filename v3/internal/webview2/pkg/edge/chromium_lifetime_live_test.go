@@ -114,7 +114,7 @@ func handlerAddrs(e *Chromium) map[string]comAddr {
 func liveRefs(addrs map[string]comAddr) (total uint32, held map[string]uint32) {
 	held = map[string]uint32{}
 	for name, addr := range addrs {
-		if n := handlerRefCount(unsafe.Pointer(uintptr(addr))); n != 0 {
+		if n := addr.refCount(); n != 0 {
 			held[name] = n
 			total += n
 		}
@@ -161,7 +161,7 @@ func TestLiveDelayedControllerCallbackAfterAbandon(t *testing.T) {
 	if instance.Value() == nil {
 		t.Fatal("abandoned Chromium was collected while its completion was pending")
 	}
-	if !pumpUntil(30*time.Second, func() bool { return handlerRefCount(unsafe.Pointer(uintptr(handler))) == 0 }) {
+	if !pumpUntil(30*time.Second, func() bool { return handler.refCount() == 0 }) {
 		t.Fatal("WebView2 did not deliver and release the late completion")
 	}
 	if !waitCollected(instance) {

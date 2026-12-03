@@ -12,6 +12,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/wailsapp/wails/v3/internal/osmem"
 	"github.com/wailsapp/wails/v3/internal/webview2/internal/w32"
 	"golang.org/x/sys/windows"
 )
@@ -159,7 +160,8 @@ func TestSetBackgroundColourWithErrorReportsFailure(t *testing.T) {
 	controller := &ICoreWebView2Controller{vtbl: &_ICoreWebView2ControllerVtbl{
 		_IUnknownVtbl: _IUnknownVtbl{
 			QueryInterface: NewComProc(func(_, _, ppvObject uintptr) uintptr {
-				*(**ICoreWebView2Controller2)(unsafe.Pointer(ppvObject)) = controller2
+				// The out-parameter is native memory, so the address is written by copy.
+				osmem.Write(ppvObject, uintptr(unsafe.Pointer(controller2)))
 				return 0
 			}),
 		},
