@@ -19,26 +19,31 @@ type rawMessage struct {
 	originInfo *OriginInfo
 }
 
-func newWindowMessageTestApp() (*App, *messageRecorderWindow, *[]rawMessage) {
+// newWindowMessageTestApp returns an application with window 1 and the
+// lifetime of that window, which each message of the window carries.
+func newWindowMessageTestApp() (*App, *messageRecorderWindow, *[]rawMessage, uint64) {
 	window := &messageRecorderWindow{}
 	raw := &[]rawMessage{}
+	lifetimeID := nextWindowLifetimeID()
 	app := &App{
-		windows: map[uint]Window{1: window},
+		windows:         map[uint]Window{1: window},
+		windowLifetimes: map[uint]*windowLifetime{1: {id: lifetimeID}},
 		options: Options{
 			RawMessageHandler: func(_ Window, message string, originInfo *OriginInfo) {
 				*raw = append(*raw, rawMessage{message: message, originInfo: originInfo})
 			},
 		},
 	}
-	return app, window, raw
+	return app, window, raw, lifetimeID
 }
 
 func TestHandleWindowMessageIgnoresReservedMessagesFromChildFrames(t *testing.T) {
-	app, window, raw := newWindowMessageTestApp()
+	app, window, raw, lifetimeID := newWindowMessageTestApp()
 
 	for _, message := range []string{"wails:runtime:ready", "wails:drag", "wails:resize:se"} {
 		app.handleWindowMessage(&windowMessage{
 			windowId:   1,
+			lifetimeID: lifetimeID,
 			message:    message,
 			originInfo: &OriginInfo{IsMainFrame: false},
 			childFrame: true,
@@ -54,11 +59,12 @@ func TestHandleWindowMessageIgnoresReservedMessagesFromChildFrames(t *testing.T)
 }
 
 func TestHandleWindowMessageForwardsChildFrameRawMessages(t *testing.T) {
-	app, window, raw := newWindowMessageTestApp()
+	app, window, raw, lifetimeID := newWindowMessageTestApp()
 
 	origin := &OriginInfo{Origin: "https://example.com", IsMainFrame: false}
 	app.handleWindowMessage(&windowMessage{
 		windowId:   1,
+		lifetimeID: lifetimeID,
 		message:    "hello",
 		originInfo: origin,
 		childFrame: true,
@@ -73,18 +79,20 @@ func TestHandleWindowMessageForwardsChildFrameRawMessages(t *testing.T) {
 }
 
 func TestHandleWindowMessageDispatchesReservedMessagesFromMainFrame(t *testing.T) {
-	app, window, raw := newWindowMessageTestApp()
+	app, window, raw, lifetimeID := newWindowMessageTestApp()
 
 	// Main frame on a platform that reports frame identity
 	app.handleWindowMessage(&windowMessage{
 		windowId:   1,
+		lifetimeID: lifetimeID,
 		message:    "wails:runtime:ready",
 		originInfo: &OriginInfo{IsMainFrame: true},
 	})
 	// Platform that cannot identify the posting frame
 	app.handleWindowMessage(&windowMessage{
-		windowId: 1,
-		message:  "wails:drag",
+		windowId:   1,
+		lifetimeID: lifetimeID,
+		message:    "wails:drag",
 	})
 
 	if len(window.handled) != 2 || window.handled[0] != "wails:runtime:ready" || window.handled[1] != "wails:drag" {

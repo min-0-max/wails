@@ -299,6 +299,7 @@ var handleKeyPressedPtr = purego.NewCallback(func(controller uintptr, keyval, ke
 
 	windowKeyEvents <- &windowKeyEvent{
 		windowId:          windowID,
+		lifetimeID:        globalApplication.Window.lifetimeID(windowID),
 		acceleratorString: acc.String(),
 	}
 
@@ -360,8 +361,9 @@ var sendMessageToBackendPtr = purego.NewCallback(func(contentManager, value, dat
 	// WebKitGTK 6.0: the JSCValue is passed directly
 	msg := takeGString(jsc_value_to_string(value))
 	windowMessageBuffer <- &windowMessage{
-		windowId: thisWindowID,
-		message:  msg,
+		windowId:   thisWindowID,
+		lifetimeID: globalApplication.Window.lifetimeID(thisWindowID),
+		message:    msg,
 		originInfo: &OriginInfo{
 			Origin: origin,
 		},

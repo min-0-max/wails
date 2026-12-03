@@ -551,13 +551,18 @@ func processWindowEvent(windowID uint, eventID uint) {
 func processMessage(windowID uint, message string, origin string, isMainFrame bool) {
 	windowMessageBuffer <- &windowMessage{
 		windowId:   windowID,
+		lifetimeID: globalApplication.Window.lifetimeID(windowID),
 		message:    message,
 		originInfo: &OriginInfo{Origin: origin, IsMainFrame: isMainFrame},
 	}
 }
 
 func processWindowKeyDownEvent(windowID uint, acceleratorString string) {
-	windowKeyEvents <- &windowKeyEvent{windowId: windowID, acceleratorString: acceleratorString}
+	windowKeyEvents <- &windowKeyEvent{
+		windowId:          windowID,
+		lifetimeID:        globalApplication.Window.lifetimeID(windowID),
+		acceleratorString: acceleratorString,
+	}
 }
 
 func shouldQuitApplication() bool { return globalApplication.shouldQuit() }
@@ -624,7 +629,7 @@ type dragThrottleState struct {
 }
 
 func processDragItems(windowID uint, filenames []string, x, y int) {
-	targetWindow, ok := globalApplication.Window.GetByID(windowID)
+	targetWindow, ok, _ := globalApplication.admitWindowCallback(windowID, globalApplication.Window.lifetimeID(windowID))
 	if !ok || targetWindow == nil {
 		return
 	}

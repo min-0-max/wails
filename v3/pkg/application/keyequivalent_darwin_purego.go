@@ -62,9 +62,7 @@ func processKeyEquivalent(windowID uint, accelerator string) bool {
 	if globalApplication == nil {
 		return false
 	}
-	globalApplication.windowsLock.RLock()
-	window, ok := globalApplication.windows[windowID]
-	globalApplication.windowsLock.RUnlock()
+	window, ok, _ := globalApplication.admitWindowCallback(windowID, globalApplication.Window.lifetimeID(windowID))
 	if !ok {
 		return false
 	}
