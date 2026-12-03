@@ -685,8 +685,10 @@ func (w *macosWebviewWindow) createWindow(options WebviewWindowOptions) {
 	config.send("setUserContentController:", ucc)
 	ucc.send("release")
 
-	webView := class("WKWebView").send("alloc").send("initWithFrame:configuration:",
+	// WailsWebView accepts the first mouse only when the option is set, so the default is the one of WKWebView.
+	webView := registerWebViewClass().send("alloc").send("initWithFrame:configuration:",
 		rect(0, 0, CGFloat(width), CGFloat(height)), config)
+	webView.send("setAcceptsFirstMouseClick:", options.Mac.WebviewPreferences.AcceptFirstMouse)
 	w.wkWebView = unsafe.Pointer(webView.ptr())
 	view.send("addSubview:", webView)
 	webView.send("setNavigationDelegate:", del)
@@ -799,6 +801,28 @@ func dropPointToContentXY(self, sender id) (int, int) {
 func pasteboardHasFiles(sender id) bool {
 	pb := sender.send("draggingPasteboard")
 	return get[bool](pb.send("types"), "containsObject:", nsString(nsFilenamesPboardType))
+}
+
+var (
+	registerWebViewOnce sync.Once
+	webViewClass        id
+)
+
+// registerWebViewClass registers WailsWebView, the WKWebView whose acceptsFirstMouse: answers the
+// acceptsFirstMouseClick ivar, which the window preferences set per webview (MacWebviewPreferences.AcceptFirstMouse).
+// A click on an inactive window is delivered to the webview only when it accepts the first mouse. The ivar starts
+// as NO, the value of WKWebView.
+func registerWebViewClass() id {
+	registerWebViewOnce.Do(func() {
+		webViewClass = registerDelegateClass("WailsWebView", "WKWebView",
+			[]objc.FieldDef{{Name: "acceptsFirstMouseClick", Type: reflect.TypeOf(false), Attribute: objc.ReadWrite}},
+			[]objc.MethodDef{
+				{Cmd: sel_("acceptsFirstMouse:"), Fn: func(self objc.ID, cmd objc.SEL, event objc.ID) bool {
+					return get[bool](id(self), "acceptsFirstMouseClick")
+				}},
+			})
+	})
+	return webViewClass
 }
 
 func registerDragViewClass() id {
