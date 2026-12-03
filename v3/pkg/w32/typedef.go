@@ -366,9 +366,9 @@ type DISPPARAMS struct {
 type EXCEPINFO struct {
 	WCode             uint16
 	WReserved         uint16
-	BstrSource        *uint16
-	BstrDescription   *uint16
-	BstrHelpFile      *uint16
+	BstrSource        uintptr
+	BstrDescription   uintptr
+	BstrHelpFile      uintptr
 	DwHelpContext     uint32
 	PvReserved        uintptr
 	PfnDeferredFillIn uintptr
@@ -483,7 +483,7 @@ type MSGBOXPARAMS struct {
 	lpszText           *uint16
 	lpszCaption        *uint16
 	dwStyle            uint32
-	lpszIcon           *uint16
+	lpszIcon           uintptr
 	dwContextHelp      uintptr
 	lpfnMsgBoxCallback uintptr
 	dwLanguageId       uint32

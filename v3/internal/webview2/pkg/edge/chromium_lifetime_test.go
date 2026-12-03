@@ -7,22 +7,50 @@ import (
 	"testing"
 	"unsafe"
 	"weak"
+
+	"github.com/wailsapp/wails/v3/internal/osmem"
 )
 
 // comAddr is a handler address as native code holds it: an integer that does
 // not keep the Go object alive.
 type comAddr uintptr
 
-func (a comAddr) unknown() *IUnknown { return (*IUnknown)(unsafe.Pointer(a)) }
+// Slots of the vtable of a handler: the three IUnknown methods, then Invoke.
+const (
+	addRefSlot  = 1
+	releaseSlot = 2
+	invokeSlot  = 3
+)
+
+// method returns the entry at slot of the handler's vtable. The first word of a
+// handler is the address of its vtable, and both are read by copy, as native
+// code reads them, so the address never becomes a Go pointer.
+func (a comAddr) method(slot uintptr) ComProc {
+	vtbl := osmem.Read[uintptr](uintptr(a))
+	return osmem.Read[ComProc](vtbl + slot*unsafe.Sizeof(uintptr(0)))
+}
 
 func (a comAddr) addRef() uintptr {
-	r, _, _ := a.unknown().Vtbl.AddRef.Call(uintptr(a))
+	r, _, _ := a.method(addRefSlot).Call(uintptr(a))
 	return r
 }
 
 func (a comAddr) release() uintptr {
-	r, _, _ := a.unknown().Vtbl.Release.Call(uintptr(a))
+	r, _, _ := a.method(releaseSlot).Call(uintptr(a))
 	return r
+}
+
+// refCount returns the native references that handlerRefs records for the
+// handler at the address.
+func (a comAddr) refCount() uint32 {
+	handlerRefs.Lock()
+	defer handlerRefs.Unlock()
+	for handler, count := range handlerRefs.counts {
+		if uintptr(handler) == uintptr(a) {
+			return count
+		}
+	}
+	return 0
 }
 
 // collectGarbage runs several cycles with allocation churn so that freed
@@ -75,8 +103,7 @@ func TestNativeReferenceKeepsAbandonedHandlerAlive(t *testing.T) {
 	controller := &ICoreWebView2Controller{vtbl: &_ICoreWebView2ControllerVtbl{
 		Close: NewComProc(func(uintptr) uintptr { closed = true; return 0 }),
 	}}
-	invoke := (*iCoreWebView2CreateCoreWebView2ControllerCompletedHandler)(unsafe.Pointer(handler)).vtbl.Invoke
-	invoke.Call(uintptr(handler), 0, uintptr(unsafe.Pointer(controller)))
+	handler.method(invokeSlot).Call(uintptr(handler), 0, uintptr(unsafe.Pointer(controller)))
 	if !closed {
 		t.Fatal("late controller callback did not close the controller")
 	}

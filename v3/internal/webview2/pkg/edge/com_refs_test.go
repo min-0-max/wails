@@ -57,7 +57,7 @@ func TestAbandonedChromiumDoesNotRetainWindow(t *testing.T) {
 	if !waitCollected(window) {
 		t.Fatal("a native reference to an abandoned Chromium retained its window")
 	}
-	if handlerRefCount(unsafe.Pointer(uintptr(handler))) != 1 {
+	if handler.refCount() != 1 {
 		t.Fatal("handler lost its native reference")
 	}
 }

@@ -5,6 +5,8 @@ package edge
 import (
 	"testing"
 	"unsafe"
+
+	"github.com/wailsapp/wails/v3/internal/osmem"
 )
 
 // Runtime COM failures after startup must be logged and survived, never routed
@@ -54,7 +56,8 @@ func TestSetBackgroundColourSurvivesCOMFailure(t *testing.T) {
 	controller := &ICoreWebView2Controller{vtbl: &_ICoreWebView2ControllerVtbl{
 		_IUnknownVtbl: _IUnknownVtbl{
 			QueryInterface: NewComProc(func(_, _, ppvObject uintptr) uintptr {
-				*(**ICoreWebView2Controller2)(unsafe.Pointer(ppvObject)) = controller2
+				// The out-parameter is native memory, so the address is written by copy.
+				osmem.Write(ppvObject, uintptr(unsafe.Pointer(controller2)))
 				return 0
 			}),
 		},
