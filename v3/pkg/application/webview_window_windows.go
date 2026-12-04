@@ -1427,7 +1427,11 @@ func (w *windowsWebviewWindow) printStyle() {
 func (w *windowsWebviewWindow) show() {
 	// Always show the window container immediately (decouple from WebView state)
 	// This fixes issue #2861 where efficiency mode prevents window visibility
-	w32.ShowWindow(w.hwnd, w32.SW_SHOW)
+	if show := globalApplication.options.Windows.WindowShow; show != nil {
+		show(w.hwnd)
+	} else {
+		w32.ShowWindow(w.hwnd, w32.SW_SHOW)
+	}
 	w.windowShown = true
 	w.showRequested = true
 	w.updateContentProtection()
