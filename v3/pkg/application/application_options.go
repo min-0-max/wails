@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"time"
+	"unsafe"
 
 	"github.com/wailsapp/wails/v3/internal/assetserver"
 )
@@ -292,6 +293,21 @@ type WindowsOptions struct {
 
 	// DisableQuitOnLastWindowClosed disables the auto quit of the application if the last window has been closed.
 	DisableQuitOnLastWindowClosed bool
+
+	// WebviewReady, when set, receives the HWND of a window, the
+	// ICoreWebView2 and the ICoreWebView2Controller of its WebView2 on the
+	// UI thread each time the window has a new controller set up: once
+	// after its creation, and after a rebuild that replaced a controller
+	// whose browser process ended. The pointers stay valid until
+	// WebviewClosed of the window; the receiver adds a reference to keep
+	// them longer.
+	WebviewReady func(window uintptr, webview, controller unsafe.Pointer)
+
+	// WebviewClosed, when set, receives the HWND of a window on the UI
+	// thread before the window closes the controller that WebviewReady
+	// gave: as the window closes, and before a rebuild replaces the
+	// controller.
+	WebviewClosed func(window uintptr)
 
 	// Path where the WebView2 stores the user data. If empty %APPDATA%\[BinaryName.exe] will be used.
 	// If the path is not valid, a messagebox will be displayed with the error and the app will exit with error code.

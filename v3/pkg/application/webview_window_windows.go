@@ -77,6 +77,10 @@ type windowsWebviewWindow struct {
 	// Main-thread only, like the rest of the webview state.
 	webviewRecoveryAttempts int
 	webviewRecoveryPending  bool
+	// webviewGiven tells that WindowsOptions.WebviewReady received the
+	// controller of w.chromium, which WebviewClosed then hears of before
+	// the controller closes.
+	webviewGiven bool
 
 	// Window visibility management - robust fallback for issue #2861
 	showRequested     bool        // Track if show() was called before navigation completed
@@ -1815,6 +1819,7 @@ func (w *windowsWebviewWindow) WndProc(msg uint32, wparam, lparam uintptr) uintp
 
 		// Now do the actual close
 		w.requestCancellation.close()
+		w.closeGivenWebview()
 		w.chromium.ShuttingDown()
 		return w32.DefWindowProc(w.hwnd, w32.WM_CLOSE, 0, 0)
 	case w32.WM_SETCURSOR:
@@ -2818,8 +2823,25 @@ func (w *windowsWebviewWindow) setupChromium(recovering bool) (ready bool) {
 		return w.setupChromiumConfigError(recovering, err)
 	}
 
+	if ready := globalApplication.options.Windows.WebviewReady; ready != nil {
+		ready(w.hwnd, unsafe.Pointer(chromium.GetWebView()), unsafe.Pointer(chromium.GetController()))
+		w.webviewGiven = true
+	}
+
 	w.startRequestCancellation(w.navigateInitialPage)
 	return true
+}
+
+// closeGivenWebview tells WindowsOptions.WebviewClosed that the controller
+// that WebviewReady gave closes.
+func (w *windowsWebviewWindow) closeGivenWebview() {
+	if !w.webviewGiven {
+		return
+	}
+	w.webviewGiven = false
+	if closed := globalApplication.options.Windows.WebviewClosed; closed != nil {
+		closed(w.hwnd)
+	}
 }
 
 func (w *windowsWebviewWindow) navigateInitialPage() {
@@ -3438,6 +3460,7 @@ func (w *windowsWebviewWindow) rebuildWebView() {
 		// silently falls back to windowed hosting, so a WebView2CompositionHosting
 		// window would come back with the wrong hosting mode.
 		w.requestCancellation.close()
+		w.closeGivenWebview()
 		w.chromium.Close()
 		w.chromium = w.newChromium()
 		if w.setupChromium(true) {

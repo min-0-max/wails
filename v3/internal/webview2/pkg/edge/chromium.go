@@ -967,6 +967,12 @@ func (e *Chromium) GetController() *ICoreWebView2Controller {
 	return e.controller
 }
 
+// GetWebView returns the ICoreWebView2 of the controller, nil before the
+// controller is created and after it is closed.
+func (e *Chromium) GetWebView() *ICoreWebView2 {
+	return e.webview
+}
+
 // IsReady reports whether the WebView2 controller has been fully initialised.
 // e.controller is assigned partway through CreateCoreWebView2ControllerCompleted,
 // before the controller's COM setup has finished, so a non-nil controller is
