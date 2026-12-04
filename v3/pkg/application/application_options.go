@@ -293,6 +293,12 @@ type WindowsOptions struct {
 	// DisableQuitOnLastWindowClosed disables the auto quit of the application if the last window has been closed.
 	DisableQuitOnLastWindowClosed bool
 
+	// WindowShow, when set, does what Show does to a window, in place of
+	// ShowWindow with SW_SHOW, which activates the window: the application
+	// decides whether the window takes the foreground. It receives the HWND
+	// on the UI thread. A modal window keeps its own show.
+	WindowShow func(window uintptr)
+
 	// Path where the WebView2 stores the user data. If empty %APPDATA%\[BinaryName.exe] will be used.
 	// If the path is not valid, a messagebox will be displayed with the error and the app will exit with error code.
 	WebviewUserDataPath string
