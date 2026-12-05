@@ -29,7 +29,7 @@ var (
 func loadWebkitVersionFuncs() {
 	webkitVersionOnce.Do(func() {
 		var lib uintptr
-		for _, name := range []string{puregoWebKitLibrary} {
+		for _, name := range []string{"libwebkitgtk-6.0.so.4"} {
 			handle, err := purego.Dlopen(name, purego.RTLD_NOW|purego.RTLD_GLOBAL)
 			if err == nil && handle != 0 {
 				lib = handle
