@@ -17,19 +17,31 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-type Probe struct{}
+type Probe struct{ completed *atomic.Bool }
 
 func (*Probe) Echo(value string) string { return value }
+
+// ServiceShutdown fails the probe when the application shuts down before the
+// probe completed. The cgo GTK 3 backend ends the process when its main loop
+// ends, so App.Run does not return there and the check after Run is not
+// reached; the application shuts its services down on every backend.
+func (p *Probe) ServiceShutdown() error {
+	if !p.completed.Load() {
+		fmt.Fprintln(os.Stderr, "application shut down before completing probe")
+		exit(1)
+	}
+	return nil
+}
 
 func main() {
 	var app *application.App
 	var window *application.WebviewWindow
-	var completed atomic.Bool
+	completed := new(atomic.Bool)
 	var once sync.Once
 	cancelled := make(chan struct{})
 	app = application.New(application.Options{
 		Name:     "Native parity probe",
-		Services: []application.Service{application.NewService(&Probe{})},
+		Services: []application.Service{application.NewService(&Probe{completed: completed})},
 		Assets: application.AssetOptions{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
 			case "/form":

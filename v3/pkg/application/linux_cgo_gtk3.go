@@ -5,22 +5,26 @@ package application
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"unsafe"
 
 	"github.com/wailsapp/wails/v3/internal/assetserver/webview"
+	"github.com/wailsapp/wails/v3/internal/mainthread"
 
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 /*
 #cgo linux pkg-config: gtk+-3.0 webkit2gtk-4.1  gdk-3.0
+#cgo CFLAGS: -I${SRCDIR}/../../internal/mainthread
 
 #include <gtk/gtk.h>
 #include <gdk/gdk.h>
 #include <webkit2/webkit2.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <limits.h>
 #include <stdint.h>
 // Use NON_UNIQUE to allow multiple instances of the application to run.
@@ -50,11 +54,6 @@ static void dispatchOnMainThread(unsigned int id) {
     g_idle_add((GSourceFunc)dispatchCallback, (gpointer)args);
 }
 
-typedef struct WindowEvent {
-    uint id;
-    uint event;
-} WindowEvent;
-
 static void save_window_id(void *object, uint value)
 {
     g_object_set_data((GObject *)object, "windowid", GUINT_TO_POINTER((guint)value));
@@ -75,9 +74,9 @@ static guint get_window_id(void *object)
     return GPOINTER_TO_UINT(g_object_get_data((GObject *)object, "windowid"));
 }
 
-// exported below
+// The C functions of callbacks_linux.c, which run their Go handlers on the
+// main-thread worker.
 void activateLinux(gpointer data);
-extern void emit(WindowEvent* data);
 extern gboolean handleConfigureEvent(GtkWidget*, GdkEventConfigure*, uintptr_t);
 extern gboolean handleDeleteEvent(GtkWidget*, GdkEvent*, uintptr_t);
 extern gboolean handleFocusEvent(GtkWidget*, GdkEvent*, uintptr_t);
@@ -94,7 +93,19 @@ extern gboolean onKeyPressEvent (GtkWidget *widget, GdkEventKey *event, uintptr_
 extern gboolean onKeyReleaseEvent (GtkWidget *widget, GdkEventKey *event, uintptr_t user_data);
 extern void onProcessRequest(WebKitURISchemeRequest *request, uintptr_t user_data);
 extern void sendMessageToBackend(WebKitUserContentManager *contentManager, WebKitJavascriptResult *result, void *data);
-// exported below (end)
+extern void applicationEnded(GApplication *application, int status);
+// (end)
+
+// run_application runs the GTK main loop on the main thread. When the loop
+// has stopped, the Go code that follows it runs on the main-thread worker while
+// the main thread waits, and that code ends the process, so run_application
+// does not return.
+static void run_application(GApplication *application) {
+    int status = g_application_run(application, 0, NULL);
+    applicationEnded(application, status);
+    fprintf(stderr, "wails: the application ended its main loop without ending the process\n");
+    abort();
+}
 
 static void signal_connect(void *widget, char *event, void *cb, uintptr_t data) {
    // g_signal_connect is a macro and can't be called directly.
@@ -148,8 +159,6 @@ static void* new_message_dialog(GtkWindow *parent, const gchar *msg, int dialogT
    //                           dialog);
    return dialog;
 };
-
-extern void messageDialogCB(gint button);
 
 static void* gtkFileChooserDialogNew(char* title, GtkWindow* window, GtkFileChooserAction action, char* cancelLabel, char* acceptLabel) {
    // gtk_file_chooser_dialog_new is variadic!  Can't call from cgo directly
@@ -489,6 +498,7 @@ static void set_object_uint(GObject *obj, const gchar *key, guint val) {
 static guint get_object_uint(GObject *obj, const gchar *key) {
     return GPOINTER_TO_UINT(g_object_get_data(obj, key));
 }
+
 */
 import "C"
 
@@ -525,7 +535,6 @@ var (
 
 var (
 	gtkSignalToMenuItem map[uint]*MenuItem
-	mainThreadId        *C.GThread
 )
 
 var registerURIScheme sync.Once
@@ -533,8 +542,6 @@ var fixSignalHandlers sync.Once
 
 func init() {
 	gtkSignalToMenuItem = map[uint]*MenuItem{}
-
-	mainThreadId = C.g_thread_self()
 }
 
 // mainthread stuff
@@ -542,17 +549,16 @@ func dispatchOnMainThread(id uint) {
 	C.dispatchOnMainThread(C.uint(id))
 }
 
-//export dispatchOnMainThreadCallback
-func dispatchOnMainThreadCallback(callbackID C.uint) {
+//export goDispatchOnMainThreadCallback
+func goDispatchOnMainThreadCallback(callbackID C.uint) {
 	executeOnMainThread(uint(callbackID))
 }
 
-//export activateLinux
-func activateLinux(data pointer) {
+//export goActivateLinux
+func goActivateLinux(data pointer) {
 	processApplicationEvent(C.uint(events.Linux.ApplicationStartup), data)
 }
 
-//export processApplicationEvent
 func processApplicationEvent(eventID C.uint, data pointer) {
 	event := newApplicationEvent(events.ApplicationEventType(eventID))
 
@@ -576,9 +582,12 @@ func processApplicationEvent(eventID C.uint, data pointer) {
 	applicationEvents <- event
 }
 
+// isOnMainThread reports whether the caller runs on the worker, which runs the
+// Go code of the main-thread steps, so that work for the main thread runs
+// inline there. See mainthread_linux.h for why no Go code runs on the main
+// thread.
 func isOnMainThread() bool {
-	threadId := C.g_thread_self()
-	return threadId == mainThreadId
+	return mainthread.IsWorker()
 }
 
 // implementation below
@@ -602,6 +611,9 @@ func setProgramName(prgName string) {
 	C.g_set_prgname(cPrgName)
 }
 
+// appRun runs the GTK main loop and does not return: when the loop has
+// stopped, goApplicationEnded runs on the main-thread worker while the main
+// thread waits in C, and it ends the process with the exit status of the loop.
 func appRun(app pointer) error {
 	application := (*C.GApplication)(app)
 	//TODO: Only set this if we configure it to do so
@@ -610,20 +622,29 @@ func appRun(app pointer) error {
 	signal := C.CString("activate")
 	defer C.free(unsafe.Pointer(signal))
 	C.signal_connect(unsafe.Pointer(application), signal, C.activateLinux, 0)
-	status := C.g_application_run(application, 0, nil)
+	C.run_application(application)
+	// run_application does not return.
+	return nil
+}
+
+// goApplicationEnded runs the work of Run that follows the GTK main loop and
+// ends the process with the exit status of the loop. The main thread waits for
+// it, so no Go code runs on the main thread after the loop either.
+//
+//export goApplicationEnded
+func goApplicationEnded(application *C.GApplication, status C.int) {
 	// The GTK main loop has stopped. Tell the asset-server webview layer to stop
 	// marshalling WebKit calls onto it, so any request still being completed on a
 	// worker goroutine runs inline instead of blocking on a loop that is gone.
 	// See #5631.
 	webview.DisableMainThreadDispatch()
 	C.g_application_release(application)
-	C.g_object_unref(C.gpointer(app))
-
-	var err error
+	C.g_object_unref(C.gpointer(application))
 	if status != 0 {
-		err = fmt.Errorf("exit code: %d", status)
+		globalApplication.error("exit code: %d", int(status))
 	}
-	return err
+	globalApplication.shutdownServices()
+	os.Exit(int(status))
 }
 
 func appDestroy(application pointer) {
@@ -761,8 +782,8 @@ func menuOnDestroy(widget pointer, callback func()) {
 	C.g_signal_connect_data(C.gpointer(widget), signal, C.GCallback(C.handleMenuDestroy), nil, nil, 0)
 }
 
-//export handleMenuDestroy
-func handleMenuDestroy(widget unsafe.Pointer, _ unsafe.Pointer) {
+//export goHandleMenuDestroy
+func goHandleMenuDestroy(widget unsafe.Pointer, _ unsafe.Pointer) {
 	key := pointer(widget)
 	menuDestroyCallbacksMu.Lock()
 	callback := menuDestroyCallbacks[key]
@@ -828,8 +849,8 @@ func menuClear(menu *Menu) {
 	}
 }
 
-//export handleClick
-func handleClick(idPtr unsafe.Pointer) {
+//export goHandleClick
+func goHandleClick(idPtr unsafe.Pointer) {
 	ident := C.CString("id")
 	defer C.free(unsafe.Pointer(ident))
 	id := uint(C.get_object_uint((*C.GObject)(idPtr), ident))
@@ -1819,19 +1840,8 @@ func (w *linuxWebviewWindow) setURL(uri string) {
 	C.free(unsafe.Pointer(target))
 }
 
-//export emit
-func emit(we *C.WindowEvent) {
-	window, _ := globalApplication.Window.GetByID(uint(we.id))
-	if window != nil {
-		windowEvents <- &windowEvent{
-			WindowID: window.ID(),
-			EventID:  uint(events.WindowEventType(we.event)),
-		}
-	}
-}
-
-//export handleConfigureEvent
-func handleConfigureEvent(widget *C.GtkWidget, event *C.GdkEventConfigure, data C.uintptr_t) C.gboolean {
+//export goHandleConfigureEvent
+func goHandleConfigureEvent(widget *C.GtkWidget, event *C.GdkEventConfigure, data C.uintptr_t) C.gboolean {
 	window, _ := globalApplication.Window.GetByID(uint(data))
 	if window != nil {
 		lw := getLinuxWebviewWindow(window)
@@ -1859,14 +1869,14 @@ func handleConfigureEvent(widget *C.GtkWidget, event *C.GdkEventConfigure, data 
 	return C.gboolean(0)
 }
 
-//export handleDeleteEvent
-func handleDeleteEvent(widget *C.GtkWidget, event *C.GdkEvent, data C.uintptr_t) C.gboolean {
+//export goHandleDeleteEvent
+func goHandleDeleteEvent(widget *C.GtkWidget, event *C.GdkEvent, data C.uintptr_t) C.gboolean {
 	processWindowEvent(C.uint(data), C.uint(events.Linux.WindowDeleteEvent))
 	return C.gboolean(1)
 }
 
-//export handleFocusEvent
-func handleFocusEvent(widget *C.GtkWidget, event *C.GdkEvent, data C.uintptr_t) C.gboolean {
+//export goHandleFocusEvent
+func goHandleFocusEvent(widget *C.GtkWidget, event *C.GdkEvent, data C.uintptr_t) C.gboolean {
 	focusEvent := (*C.GdkEventFocus)(unsafe.Pointer(event))
 	if focusEvent._type == C.GDK_FOCUS_CHANGE {
 		if focusEvent.in == C.TRUE {
@@ -1880,8 +1890,8 @@ func handleFocusEvent(widget *C.GtkWidget, event *C.GdkEvent, data C.uintptr_t) 
 	return C.gboolean(0)
 }
 
-//export handlePermissionRequest
-func handlePermissionRequest(webview *C.WebKitWebView, request *C.WebKitPermissionRequest, data C.uintptr_t) C.gboolean {
+//export goHandlePermissionRequest
+func goHandlePermissionRequest(webview *C.WebKitWebView, request *C.WebKitPermissionRequest, data C.uintptr_t) C.gboolean {
 	// WebKitGTK denies any permission request nobody handles, so without this
 	// getUserMedia always fails with NotAllowedError. Honour the window's
 	// Permissions for camera/microphone; leave every other request to WebKit's
@@ -1899,8 +1909,8 @@ func handlePermissionRequest(webview *C.WebKitWebView, request *C.WebKitPermissi
 	return C.gboolean(1)
 }
 
-//export handleLoadChanged
-func handleLoadChanged(webview *C.WebKitWebView, event C.WebKitLoadEvent, data C.uintptr_t) {
+//export goHandleLoadChanged
+func goHandleLoadChanged(webview *C.WebKitWebView, event C.WebKitLoadEvent, data C.uintptr_t) {
 	switch event {
 	case C.WEBKIT_LOAD_STARTED:
 		processWindowEvent(C.uint(data), C.uint(events.Linux.WindowLoadStarted))
@@ -2058,8 +2068,8 @@ func (w *linuxWebviewWindow) ignoreMouse(ignore bool) {
 
 // FIXME Change this to reflect mouse button!
 //
-//export onButtonEvent
-func onButtonEvent(_ *C.GtkWidget, event *C.GdkEventButton, data C.uintptr_t) C.gboolean {
+//export goOnButtonEvent
+func goOnButtonEvent(_ *C.GtkWidget, event *C.GdkEventButton, data C.uintptr_t) C.gboolean {
 	// Constants defined here for readability
 	GdkButtonPress := C.GDK_BUTTON_PRESS     // 4
 	Gdk2ButtonPress := C.GDK_2BUTTON_PRESS   // 5 for double-click
@@ -2097,8 +2107,8 @@ func onButtonEvent(_ *C.GtkWidget, event *C.GdkEventButton, data C.uintptr_t) C.
 	return C.gboolean(0)
 }
 
-//export onMenuButtonEvent
-func onMenuButtonEvent(_ *C.GtkWidget, event *C.GdkEventButton, data C.uintptr_t) C.gboolean {
+//export goOnMenuButtonEvent
+func goOnMenuButtonEvent(_ *C.GtkWidget, event *C.GdkEventButton, data C.uintptr_t) C.gboolean {
 	// Constants defined here for readability
 	GdkButtonRelease := C.GDK_BUTTON_RELEASE // 7
 
@@ -2121,8 +2131,8 @@ func onMenuButtonEvent(_ *C.GtkWidget, event *C.GdkEventButton, data C.uintptr_t
 	return C.gboolean(0)
 }
 
-//export onDragEnter
-func onDragEnter(data unsafe.Pointer) {
+//export goOnDragEnter
+func goOnDragEnter(data unsafe.Pointer) {
 	windowId := uint(uintptr(data))
 	targetWindow, ok := globalApplication.Window.GetByID(windowId)
 	if !ok || targetWindow == nil {
@@ -2134,8 +2144,8 @@ func onDragEnter(data unsafe.Pointer) {
 	}
 }
 
-//export onDragLeave
-func onDragLeave(data unsafe.Pointer) {
+//export goOnDragLeave
+func goOnDragLeave(data unsafe.Pointer) {
 	windowId := uint(uintptr(data))
 	targetWindow, ok := globalApplication.Window.GetByID(windowId)
 	if !ok || targetWindow == nil {
@@ -2147,8 +2157,8 @@ func onDragLeave(data unsafe.Pointer) {
 	}
 }
 
-//export onDragOver
-func onDragOver(x C.gint, y C.gint, data unsafe.Pointer) {
+//export goOnDragOver
+func goOnDragOver(x C.gint, y C.gint, data unsafe.Pointer) {
 	windowId := uint(uintptr(data))
 	targetWindow, ok := globalApplication.Window.GetByID(windowId)
 	if !ok || targetWindow == nil {
@@ -2160,8 +2170,8 @@ func onDragOver(x C.gint, y C.gint, data unsafe.Pointer) {
 	}
 }
 
-//export onUriList
-func onUriList(extracted **C.char, x C.gint, y C.gint, data unsafe.Pointer) {
+//export goOnUriList
+func goOnUriList(extracted **C.char, x C.gint, y C.gint, data unsafe.Pointer) {
 	// Credit: https://groups.google.com/g/golang-nuts/c/bI17Bpck8K4/m/DVDa7EMtDAAJ
 	offset := unsafe.Sizeof(uintptr(0))
 	filenames := []string{}
@@ -2187,14 +2197,14 @@ func onUriList(extracted **C.char, x C.gint, y C.gint, data unsafe.Pointer) {
 // only used on the GTK thread.
 var keyRepeats keyRepeatFilter
 
-//export onKeyReleaseEvent
-func onKeyReleaseEvent(widget *C.GtkWidget, event *C.GdkEventKey, userData C.uintptr_t) C.gboolean {
+//export goOnKeyReleaseEvent
+func goOnKeyReleaseEvent(widget *C.GtkWidget, event *C.GdkEventKey, userData C.uintptr_t) C.gboolean {
 	keyRepeats.release(uint(event.hardware_keycode))
 	return C.gboolean(0)
 }
 
-//export onKeyPressEvent
-func onKeyPressEvent(_ *C.GtkWidget, event *C.GdkEventKey, userData C.uintptr_t) C.gboolean {
+//export goOnKeyPressEvent
+func goOnKeyPressEvent(_ *C.GtkWidget, event *C.GdkEventKey, userData C.uintptr_t) C.gboolean {
 	repeat := keyRepeats.press(uint(event.hardware_keycode))
 
 	windowID := uint(C.uint(userData))
@@ -2243,8 +2253,8 @@ func getKeyboardState(event *C.GdkEventKey) (string, bool) {
 	return acc.String(), true
 }
 
-//export onProcessRequest
-func onProcessRequest(request *C.WebKitURISchemeRequest, data C.uintptr_t) {
+//export goOnProcessRequest
+func goOnProcessRequest(request *C.WebKitURISchemeRequest, data C.uintptr_t) {
 	webView := C.webkit_uri_scheme_request_get_web_view(request)
 	windowId := uint(C.get_window_id(unsafe.Pointer(webView)))
 	webviewRequests <- &webViewAssetRequest{
@@ -2259,8 +2269,8 @@ func onProcessRequest(request *C.WebKitURISchemeRequest, data C.uintptr_t) {
 	}
 }
 
-//export sendMessageToBackend
-func sendMessageToBackend(contentManager *C.WebKitUserContentManager, result *C.WebKitJavascriptResult,
+//export goSendMessageToBackend
+func goSendMessageToBackend(contentManager *C.WebKitUserContentManager, result *C.WebKitJavascriptResult,
 	data unsafe.Pointer) {
 
 	// Get the windowID from the contentManager
@@ -2319,11 +2329,6 @@ func setWindowIcon(window pointer, icon []byte) {
 		C.gtk_window_set_icon((*C.GtkWindow)(window), pixbuf)
 	}
 	C.g_object_unref(C.gpointer(loader))
-}
-
-//export messageDialogCB
-func messageDialogCB(button C.int) {
-	fmt.Println("messageDialogCB", button)
 }
 
 func runChooserDialog(window pointer, allowMultiple, createFolders, showHidden bool, currentFolder, title string, action int, acceptLabel string, filters []FileFilter, currentName string) (chan string, error) {

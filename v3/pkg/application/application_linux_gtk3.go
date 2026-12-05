@@ -54,7 +54,6 @@ type rnr struct {
 	f func()
 }
 
-//export processWindowEvent
 func processWindowEvent(windowID C.uint, eventID C.uint) {
 	windowEvents <- &windowEvent{
 		WindowID: uint(windowID),
