@@ -28,7 +28,7 @@ func TestLinuxOnKeyPressEventConsumesCtrlZ(t *testing.T) {
 
 	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
-		if strings.Contains(trimmed, "func onKeyPressEvent(") {
+		if strings.Contains(trimmed, "func goOnKeyPressEvent(") {
 			inFn = true
 			continue
 		}

@@ -36,7 +36,7 @@ jobs:
       - name: Check generated bindings
         run: |
           go run ./internal/puregogen -manifest internal/puregogen/gtk4.json -out pkg/application/linux_purego_generated.go -check
-          go run ./internal/puregogen -cgo-manifest internal/puregogen/gtk3.json -check
+          go run ./internal/mainthreadgen -check
       - name: Test both backends and their reference implementations
         env:
           GDK_BACKEND: x11
@@ -49,9 +49,9 @@ jobs:
           WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: '1'
           WAILS_TEST_DIALOGS: '1'
         run: |
-          for tags in purego purego,gtk3 '' gtk3; do
+          for tags in purego '' gtk3; do
             case "$tags" in *purego*) export CGO_ENABLED=0;; *) export CGO_ENABLED=1;; esac
-            xvfb-run -a dbus-run-session -- go test -tags "$tags" ./pkg/application ./internal/assetserver/webview ./internal/puregogen
+            xvfb-run -a dbus-run-session -- go test -tags "$tags" ./pkg/application ./internal/assetserver/webview ./internal/puregogen ./internal/mainthreadgen
             go build -tags "$tags" -o /tmp/wails-parity ./tests/purego
             GOGC=1 xvfb-run -a dbus-run-session -- /tmp/wails-parity
           done
@@ -71,7 +71,7 @@ jobs:
         run: |
           export XDG_RUNTIME_DIR=$(mktemp -d)
           chmod 700 "$XDG_RUNTIME_DIR"
-          for tags in purego purego,gtk3; do
+          for tags in purego; do
             go build -tags "$tags" -o /tmp/wails-parity ./tests/purego
             GOGC=1 dbus-run-session -- weston --backend=headless --renderer=pixman --fake-seat --socket=wayland-wails --no-config -- /tmp/wails-parity > /tmp/wails-wayland.log 2>&1
             cat /tmp/wails-wayland.log
@@ -84,9 +84,7 @@ jobs:
           GOARCH: arm64
         run: |
           go build -tags purego ./pkg/application ./cmd/wails3
-          go build -tags purego,gtk3 ./pkg/application ./cmd/wails3
           go build -tags purego,production ./tests/purego
-          go build -tags purego,gtk3,production ./tests/purego
       - name: Race-check native dispatch and cancellation
         env:
           CGO_ENABLED: '1'
@@ -100,7 +98,7 @@ jobs:
         env:
           CGO_ENABLED: '1'
         run: |
-          for tags in purego purego,gtk3; do
+          for tags in purego; do
             dependencies=$(go list -tags "$tags" -deps -f '{{if .CgoFiles}}{{.ImportPath}}{{end}}' ./pkg/application ./cmd/wails3)
             dependencies=$(printf '%s\n' "$dependencies" | grep -Ev '^(runtime/cgo|github.com/ebitengine/purego/internal/cgo|net|os/user)?$' || true)
             test -z "$dependencies" || { echo "$dependencies"; exit 1; }

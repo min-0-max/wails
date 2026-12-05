@@ -129,7 +129,7 @@ For a cross-build, also set `GOOS` and `GOARCH`:
 GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -tags purego,production -o myapp .
 ```
 
-On Linux, select the GTK3 stack with `-tags purego,gtk3,production`.
+On Linux, the purego backend builds GTK4 only. The GTK3 stack builds only with cgo (`-tags gtk3`), and a build with the `purego` and `gtk3` tags fails with the reason.
 
 To return to the default backend, remove the `purego` tag and unset `WAILS_PUREGO` (`unset WAILS_PUREGO` in a POSIX shell, or `Remove-Item Env:WAILS_PUREGO` in PowerShell). Also remove an explicit `CGO_ENABLED=0` setting when returning to the macOS or Linux cgo backend.
 
