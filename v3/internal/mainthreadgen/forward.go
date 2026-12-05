@@ -19,6 +19,13 @@ import (
 // paths relative to the v3 directory. TestSourcesAreTheCgoFilesOfTheGTK3Build
 // keeps the list equal to the cgo files that the GTK 3 build compiles.
 var sources = []string{
+	"internal/assetserver/webview/mainthread_callback_linux_gtk3.go",
+	"internal/assetserver/webview/mainthread_linux.go",
+	"internal/assetserver/webview/mainthread_testsupport_linux.go",
+	"internal/assetserver/webview/request_lifetime_native_linux_gtk3.go",
+	"internal/assetserver/webview/request_linux_gtk3.go",
+	"internal/assetserver/webview/responsewriter_linux_gtk3.go",
+	"internal/assetserver/webview/webkit_linux_gtk3.go",
 	"pkg/application/application_linux_gtk3.go",
 	"pkg/application/linux_cgo_gtk3.go",
 	"pkg/application/menu_linux_gtk3_testsupport.go",
@@ -27,11 +34,17 @@ var sources = []string{
 // mainThreadFree lists the C functions that the Go code of the sources calls
 // directly, on any thread, each with the reason it needs no main thread.
 var mainThreadFree = map[string]string{
-	"CString":              "a cgo conversion that copies Go memory to C memory",
-	"GoString":             "a cgo conversion that copies C memory to Go memory",
-	"free":                 "the C library allocator, which any thread may call",
-	"g_free":               "the GLib allocator, which any thread may call",
-	"dispatchOnMainThread": "it only adds an idle source with g_idle_add, which GLib allows from any thread, and the source runs on the main thread",
+	"CString":                       "a cgo conversion that copies Go memory to C memory",
+	"GoString":                      "a cgo conversion that copies C memory to Go memory",
+	"free":                          "the C library allocator, which any thread may call",
+	"g_free":                        "the GLib allocator, which any thread may call",
+	"dispatchOnMainThread":          "it only adds an idle source with g_idle_add, which GLib allows from any thread, and the source runs on the main thread",
+	"webview_invoke_on_main_sync":   "it only adds an invocation with g_main_context_invoke, which GLib allows from any thread, and waits for it on a GCond",
+	"webview_disable_main_dispatch": "it only sets a flag under a GMutex",
+	"webview_test_run_loop":         "test scaffolding that turns the GLib main loop of the web view tests on the thread that calls it",
+	"webview_test_wait_running":     "test scaffolding that waits on a GCond until the main loop of the web view tests turns",
+	"webview_test_quit_loop":        "test scaffolding that quits the GLib main loop of the web view tests, which GLib allows from any thread",
+	"webview_test_on_loop_thread":   "test scaffolding that compares the calling thread with the thread of the test loop",
 }
 
 // pkgConfig names the packages whose compiler flags the sources need.
