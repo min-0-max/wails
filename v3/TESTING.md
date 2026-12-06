@@ -87,6 +87,17 @@ menu must also be initialized before calling `SetMenu`
 ([#6232](https://github.com/wailsapp/wails/issues/6232)). Keep these existing
 behaviors separate from migration regressions when comparing logs.
 
+The purego GTK3 build runs no Go code on the main thread only when the
+application installs a run loop and a worker query (`LinuxOptions.RunLoop` and
+`LinuxOptions.WorkerQuery`) with the handoffs of the purego replacement; the
+cgo builds and the purego GTK4 build run Go code on the main thread. The tests
+of `pkg/application` with `purego,gtk3` pass a run loop and a worker query of
+the test and check that `appRun` and `isOnMainThread` use them, and
+`TestGTK3BindingSites` fails on a purego binding outside its declared sites
+and on a main-thread-free function without its reason. The handoffs and the
+main-thread protocol themselves are tested where they are implemented: in the
+purego replacement and in the native library of the application.
+
 Implementation lineage: [#2388](https://github.com/wailsapp/wails/issues/2388) and
 [#5715](https://github.com/wailsapp/wails/pull/5715).
 
