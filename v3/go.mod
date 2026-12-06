@@ -160,3 +160,5 @@ require (
 	modernc.org/memory v1.11.0 // indirect
 	mvdan.cc/sh/v3 v3.12.0 // indirect
 )
+
+replace github.com/ebitengine/purego => github.com/min-0-max/purego v0.11.1-soksak.2
