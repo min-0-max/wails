@@ -4,7 +4,6 @@ package webview
 
 /*
 #cgo linux pkg-config: gtk+-3.0 webkit2gtk-4.1
-#cgo CFLAGS: -I${SRCDIR}/../../mainthread
 
 #include "gtk/gtk.h"
 #include "webkit2/webkit2.h"
@@ -18,7 +17,6 @@ static GQuark webview_asset_error_quark(void) {
 	return g_quark_from_static_string("wails-webview-assetserver");
 }
 
-#include "responsewriter_linux_gtk3_forward.h"
 */
 import "C"
 import (
@@ -89,9 +87,9 @@ func (rw *responseWriter) finishWithError(code int, err error) {
 	// on the GTK main loop; this runs on an asset-server worker goroutine, so
 	// it must hop to the main thread. See mainthread_linux.go and issue #5631.
 	invokeOnMainSync(func() {
-		gerr := C.wailsMain_g_error_new_literal(C.wailsMain_webview_asset_error_quark(), C.int(code), msg)
-		C.wailsMain_webkit_uri_scheme_request_finish_error(rw.req, gerr)
-		C.wailsMain_g_error_free(gerr)
+		gerr := C.g_error_new_literal(C.webview_asset_error_quark(), C.int(code), msg)
+		C.webkit_uri_scheme_request_finish_error(rw.req, gerr)
+		C.g_error_free(gerr)
 	})
 }
 

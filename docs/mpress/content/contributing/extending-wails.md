@@ -157,8 +157,6 @@ void windowSetOpacity(void* nsWindow, double opacity) {
 }
 ```
 
-On Linux with the cgo GTK3 backend (`-tags gtk3`), Go code runs on a worker thread and never on the GTK main thread. Call a GTK, GDK or WebKit function from Go through its forward `C.wailsMain_<name>`, which runs it on the main thread, and run `go run ./internal/mainthreadgen` from `v3/` after adding a call. A Go function that native code calls is exported as `goX` and reached through a C wrapper `x` in `callbacks_linux.c` that runs it on the worker with `wailsRunOnWorker`; connect signals to the wrapper. `App.Run` does not return on this backend: when the GTK application ends, the worker shuts the services down and ends the process with the exit status.
-
 ### 3.2 Message Processor
 
 If JS needs to invoke the new method, extend the appropriate `pkg/application/messageprocessor_*.go` file. The message processor uses switch-based methods on `MessageProcessor`, not a global `register(...)` call:

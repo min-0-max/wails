@@ -2,6 +2,29 @@
 
 package webview
 
+/*
+#cgo linux pkg-config: gobject-2.0
+#include <glib-object.h>
+#include <stdint.h>
+
+extern void webviewRequestReleased(uintptr_t handle);
+
+static void request_toggle_notify(gpointer data, GObject *object, gboolean last) {
+	if (last) {
+		webviewRequestReleased((uintptr_t)data);
+	}
+}
+
+static void retain_request(GObject *request, uintptr_t handle) {
+	g_object_add_toggle_ref(request, request_toggle_notify, (gpointer)handle);
+}
+
+static void release_request(GObject *request, uintptr_t handle) {
+	g_object_remove_toggle_ref(request, request_toggle_notify, (gpointer)handle);
+}
+*/
+import "C"
+
 import (
 	"context"
 	"runtime/cgo"
@@ -49,8 +72,13 @@ func retainRequest(object unsafe.Pointer) *requestLifetime {
 	activeRequestLifetimes.Lock()
 	activeRequestLifetimes.values[lifetime] = struct{}{}
 	activeRequestLifetimes.Unlock()
-	retainRequestRef(object, uintptr(lifetime.handle))
+	C.retain_request((*C.GObject)(object), C.uintptr_t(lifetime.handle))
 	return lifetime
+}
+
+// releaseRequestRef removes the toggle reference that retainRequest added.
+func releaseRequestRef(object unsafe.Pointer, handle uintptr) {
+	C.release_request((*C.GObject)(object), C.uintptr_t(handle))
 }
 
 func (l *requestLifetime) deleteHandle() {
@@ -64,8 +92,7 @@ func (l *requestLifetime) deleteHandle() {
 	l.handle.Delete()
 }
 
-// requestReleased cancels the request whose native object dropped its last
-// reference other than the toggle reference of retainRequest.
-func requestReleased(handle uintptr) {
+//export webviewRequestReleased
+func webviewRequestReleased(handle C.uintptr_t) {
 	cgo.Handle(handle).Value().(context.CancelFunc)()
 }

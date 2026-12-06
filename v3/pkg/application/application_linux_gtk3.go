@@ -3,7 +3,6 @@
 package application
 
 /*
-#cgo CFLAGS: -I${SRCDIR}/../../internal/mainthread
 	#include "gtk/gtk.h"
 	#include "webkit2/webkit2.h"
 	static guint get_compiled_gtk_major_version() { return GTK_MAJOR_VERSION; }
@@ -12,8 +11,6 @@ package application
 	static guint get_compiled_webkit_major_version() { return WEBKIT_MAJOR_VERSION; }
 	static guint get_compiled_webkit_minor_version() { return WEBKIT_MINOR_VERSION; }
 	static guint get_compiled_webkit_micro_version() { return WEBKIT_MICRO_VERSION; }
-
-#include "application_linux_gtk3_forward.h"
 */
 import "C"
 import (
@@ -57,6 +54,7 @@ type rnr struct {
 	f func()
 }
 
+//export processWindowEvent
 func processWindowEvent(windowID C.uint, eventID C.uint) {
 	windowEvents <- &windowEvent{
 		WindowID: uint(windowID),
@@ -71,25 +69,25 @@ func buildVersionString(major, minor, micro C.uint) string {
 func (a *App) platformEnvironment() map[string]any {
 	result := map[string]any{}
 	result["gtk3-compiled"] = buildVersionString(
-		C.wailsMain_get_compiled_gtk_major_version(),
-		C.wailsMain_get_compiled_gtk_minor_version(),
-		C.wailsMain_get_compiled_gtk_micro_version(),
+		C.get_compiled_gtk_major_version(),
+		C.get_compiled_gtk_minor_version(),
+		C.get_compiled_gtk_micro_version(),
 	)
 	result["gtk3-runtime"] = buildVersionString(
-		C.wailsMain_gtk_get_major_version(),
-		C.wailsMain_gtk_get_minor_version(),
-		C.wailsMain_gtk_get_micro_version(),
+		C.gtk_get_major_version(),
+		C.gtk_get_minor_version(),
+		C.gtk_get_micro_version(),
 	)
 
 	result["webkit2gtk-compiled"] = buildVersionString(
-		C.wailsMain_get_compiled_webkit_major_version(),
-		C.wailsMain_get_compiled_webkit_minor_version(),
-		C.wailsMain_get_compiled_webkit_micro_version(),
+		C.get_compiled_webkit_major_version(),
+		C.get_compiled_webkit_minor_version(),
+		C.get_compiled_webkit_micro_version(),
 	)
 	result["webkit2gtk-runtime"] = buildVersionString(
-		C.wailsMain_webkit_get_major_version(),
-		C.wailsMain_webkit_get_minor_version(),
-		C.wailsMain_webkit_get_micro_version(),
+		C.webkit_get_major_version(),
+		C.webkit_get_minor_version(),
+		C.webkit_get_micro_version(),
 	)
 
 	result["compositor"] = detectCompositor()

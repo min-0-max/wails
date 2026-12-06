@@ -33,18 +33,18 @@ v3/
 
 ### Linux purego parity and binding generation
 
-The purego backend is opt-in with the `purego` tag (experimental). It builds
-GTK4/WebKitGTK 6.0 with `CGO_ENABLED=0`, including Linux arm64
-cross-compilation. Without the tag, `CGO_ENABLED=1` builds the cgo reference
-backend. The `gtk3` variant builds only with cgo: its main thread runs no Go
-code, and a build with the `purego` and `gtk3` tags fails with that reason
-(`internal/buildguard`).
+The purego backend is opt-in with the `purego` tag (experimental). Both
+GTK4/WebKitGTK 6.0 and the `gtk3` variant build with `CGO_ENABLED=0`, including
+Linux arm64 cross-compilation. Without the tag, `CGO_ENABLED=1` builds the cgo
+reference backend.
 
 From `v3/`, with the GTK/WebKit runtime libraries installed:
 
 ```bash
 CGO_ENABLED=0 go test -tags purego ./internal/assetserver/webview ./pkg/application ./internal/puregogen
+CGO_ENABLED=0 go test -tags purego,gtk3 ./internal/assetserver/webview ./pkg/application
 CGO_ENABLED=0 GOARCH=arm64 go build -tags purego ./cmd/wails3 ./pkg/application
+CGO_ENABLED=0 GOARCH=arm64 go build -tags purego,gtk3 ./cmd/wails3 ./pkg/application
 CGO_ENABLED=0 go build -tags purego -o /tmp/wails-parity ./tests/purego
 xvfb-run -a dbus-run-session -- /tmp/wails-parity
 ```
@@ -53,8 +53,8 @@ The native probe exercises asset serving, binary POSTs, the JavaScript-to-Go
 bridge, request cancellation, clipboard transfer, zoom, menus, screen lookup,
 and window visibility. Set `WAILS_TEST_DIALOGS=1` inside an isolated X server
 with `xdotool` installed to test message-dialog callbacks and file-dialog
-cancellation. Run it with `CGO_ENABLED=1` and no tag (or `gtk3`) for the cgo
-reference as well. Tests that synthesize X11 shortcuts need
+cancellation. Run it with `purego,gtk3`, and with
+`CGO_ENABLED=1` and no tag (or `gtk3`) for the cgo reference, as well. Tests that synthesize X11 shortcuts need
 an isolated X server and `xdotool`; a Wayland session's Xwayland server may not
 deliver synthetic global shortcuts.
 
@@ -63,30 +63,18 @@ headers. Application builds use the checked-in output:
 
 ```bash
 go run ./internal/puregogen -manifest internal/puregogen/gtk4.json -out pkg/application/linux_purego_generated.go
-go run ./internal/mainthreadgen
+go run ./internal/puregogen -cgo-manifest internal/puregogen/gtk3.json
 ```
 
 Add `-check` to either command to detect drift. GTK4 signatures come from Clang's
 header AST; the manifest selects symbols, libraries, optional symbols, and string
-conversions. Integer handles and callback data must remain integers so the
-garbage collector cannot mistake them for pointers. Native pointer arguments
-need typed pointers or generated wrappers that keep Go memory alive throughout
-the foreign call.
-
-The cgo GTK3 backend runs no Go code on the main thread
-(`internal/mainthread`). `mainthreadgen` uses `go tool cgo` to extract the ABI
-of each C function that the GTK3 cgo files call, writes a `*_forward.h` header
-with a `wailsMain_<name>` forward that runs the call on the main thread with
-`wailsRunOnMain`, and rewrites the Go calls to the forwards. Each `//export goX`
-has a C wrapper `x` in `callbacks_linux.c` that runs it on the worker with
-`wailsRunOnWorker`; signal connections name the wrapper. The tests of
-`internal/mainthreadgen` fail on a direct toolkit call, a stale header, an
-export without its wrapper, and a cgo file of the GTK3 build that is no
-source of the generator:
-
-```bash
-CGO_ENABLED=1 go test ./internal/mainthreadgen
-```
+conversions. GTK3 generation uses `go tool cgo` only to extract ABI declarations
+and rewrites the reference Go source. Its output imports neither `C` nor
+`runtime/cgo`. Custom C helpers have explicit Go implementations; adding a new
+helper requires porting and testing its behavior. Integer handles and callback
+data must remain integers so the garbage collector cannot mistake them for
+pointers. Native pointer arguments need typed pointers or generated wrappers
+that keep Go memory alive throughout the foreign call.
 
 The generated layouts target Linux amd64 and arm64 (LP64). CI checks both
 architectures compile, compares the native probe with the CGo reference on X11,
