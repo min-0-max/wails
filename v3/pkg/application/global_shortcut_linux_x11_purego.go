@@ -121,6 +121,9 @@ func gsX11Load() (*gsX11Funcs, error) {
 				gsX11Err = fmt.Errorf("libX11 is missing symbol %s: %w", name, err)
 				return
 			}
+			// The display connection of this file is its own, and only
+			// its event loop goroutine uses it, so the calls run on the
+			// calling thread.
 			purego.RegisterFunc(fptr, sym)
 		}
 		bind(&fns.openDisplay, "XOpenDisplay")

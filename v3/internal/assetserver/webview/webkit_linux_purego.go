@@ -3,7 +3,7 @@
 package webview
 
 // CGO-free (purego) port of webkit_linux.go. Every WebKit/GObject/libsoup
-// function is dlopen(3)ed at runtime and bound with purego.RegisterFunc.
+// function is dlopen(3)ed at runtime and bound with mustRegisterWebviewFunc.
 //
 // Conventions (shared with the pkg/application purego backend):
 //   - All C pointers are uintptr.

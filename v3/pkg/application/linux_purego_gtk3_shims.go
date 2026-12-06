@@ -42,19 +42,43 @@ var gtk3LibraryNames = []string{"libwebkit2gtk-4.1.so.0"}
 // cannot be resolved are appended to missing and their variables left unset.
 type gtk3Binder func(lib uintptr, missing *[]string)
 
+// gtk3Library is the handle of the library that bound the GTK3 function
+// table, or 0 before ensureGTK3Libraries bound it.
+var gtk3Library uintptr
+
+// gtk3MainThreadFree lists the functions that bindGTK3Symbol binds for the
+// calling thread, each with the reason it needs no main thread. Every other
+// function runs on the main thread once the application installs the purego
+// handoffs (see LinuxOptions.RunLoop).
+var gtk3MainThreadFree = map[string]string{
+	"free":               "the C library allocator, which any thread may call",
+	"g_free":             "the GLib allocator, which any thread may call",
+	"g_malloc":           "the GLib allocator, which any thread may call",
+	"g_idle_add":         "it adds a source to the default main context, which GLib allows from any thread, and the source runs on the main thread",
+	"g_timeout_add_full": "it adds a source to the default main context, which GLib allows from any thread, and the source runs on the main thread",
+	"g_thread_self":      "it returns the GThread of the calling thread, which isOnMainThread compares with the main thread",
+}
+
 // bindGTK3Symbol binds *fptr to the named symbol. A missing symbol is recorded
-// in missing instead of panicking, which purego.RegisterLibFunc would do.
+// in missing instead of panicking, which purego.RegisterLibFunc would do. A
+// function of gtk3MainThreadFree runs on the calling thread, and every other
+// function is bound with registerGTK3OnMainThread.
 func bindGTK3Symbol(missing *[]string, lib uintptr, fptr any, name string) {
 	sym, err := purego.Dlsym(lib, name)
 	if err != nil || sym == 0 {
 		*missing = append(*missing, name)
 		return
 	}
-	purego.RegisterFunc(fptr, sym)
+	if _, free := gtk3MainThreadFree[name]; free {
+		purego.RegisterFunc(fptr, sym)
+		return
+	}
+	registerGTK3OnMainThread(fptr, sym)
 }
 
 // bindGTK3Production binds the full GTK3 function table.
 func bindGTK3Production(lib uintptr, missing *[]string) {
+	gtk3Library = lib
 	registerGTK3Functions(lib, missing)
 	for name, target := range map[string]any{
 		"g_malloc": &gtk3Malloc, "g_object_set_data": &gtk3SetData, "g_object_get_data": &gtk3GetData,

@@ -43,6 +43,10 @@
   "guards": {
     "appNew": "requireGTK3Libraries"
   },
+  "replaced": {
+    "appRun": "linux_purego_gtk3_mainthread.go runs the loop through the run loop of LinuxOptions when the application installs one",
+    "isOnMainThread": "linux_purego_gtk3_mainthread.go counts the worker that the worker query of LinuxOptions names as the main thread"
+  },
   "integer_handles": [
     "struct__GdkAtom"
   ],

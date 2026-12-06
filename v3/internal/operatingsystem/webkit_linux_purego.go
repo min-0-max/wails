@@ -42,6 +42,8 @@ func loadWebkitVersionFuncs() {
 		reg := func(fptr any, name string) {
 			sym, err := purego.Dlsym(lib, name)
 			if err == nil && sym != 0 {
+				// The getters return constants of the library, so they
+				// run on the calling thread.
 				purego.RegisterFunc(fptr, sym)
 			}
 		}

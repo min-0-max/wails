@@ -76,11 +76,6 @@ func processApplicationEvent(eventID _Ctype_uint, data pointer) {
 	applicationEvents <- event
 }
 
-func isOnMainThread() bool {
-	threadId := _Cfunc_g_thread_self()
-	return threadId == mainThreadId
-}
-
 func appName() string {
 
 	name := _Cfunc_g_get_application_name()
@@ -99,26 +94,6 @@ func setProgramName(prgName string) {
 	cPrgName := _Cfunc_CString(prgName)
 	defer _Cfunc_free(unsafe.Pointer(cPrgName))
 	_Cfunc_g_set_prgname(cPrgName)
-}
-
-func appRun(app pointer) error {
-	application := (*_Ctype_GApplication)(app)
-	_Cfunc_g_application_hold(application)
-
-	signal := _Cfunc_CString("activate")
-	defer _Cfunc_free(unsafe.Pointer(signal))
-	_Cfunc_signal_connect(unsafe.Pointer(application), signal, _Cfpvar_fp_activateLinux, 0)
-	status := _Cfunc_g_application_run(application, 0, nil)
-
-	webview.DisableMainThreadDispatch()
-	_Cfunc_g_application_release(application)
-	_Cfunc_g_object_unref(_Ctype_gpointer(app))
-
-	var err error
-	if status != 0 {
-		err = fmt.Errorf("exit code: %d", status)
-	}
-	return err
 }
 
 func appDestroy(application pointer) {

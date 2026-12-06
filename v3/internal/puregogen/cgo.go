@@ -29,6 +29,10 @@ type cgoPort struct {
 	// Guards maps a function in a source file to a call inserted as its first
 	// statement, e.g. a startup check that reports a failed library load.
 	Guards map[string]string `json:"guards"`
+	// Replaced maps a function in a source file to the reason that the purego
+	// build holds a hand-written form of it in place of the port. The port
+	// omits the function and fails when a source lacks it.
+	Replaced map[string]string `json:"replaced"`
 }
 
 // portCgo uses cmd/cgo only as a build-time C ABI extractor. The output contains
@@ -166,15 +170,29 @@ func portCgo(path string, check bool) error {
 	if err := writeGenerated(config.Bindings, out.Bytes(), check); err != nil {
 		return err
 	}
+	replaced := map[string]bool{}
+	for name, reason := range config.Replaced {
+		if reason == "" {
+			return fmt.Errorf("replaced function %s has no reason", name)
+		}
+		replaced[name] = false
+	}
 	for _, source := range sources {
-		if err := rewriteCgoSource(source, config.Sources[source], config.Build, names, macros, config.IntegerCallbackData, config.Guards, check); err != nil {
+		if err := rewriteCgoSource(source, config.Sources[source], config.Build, names, macros, config.IntegerCallbackData, config.Guards, replaced, check); err != nil {
 			return err
+		}
+	}
+	for name := range config.Replaced {
+		if !replaced[name] {
+			return fmt.Errorf("replaced function %s is not in the sources", name)
 		}
 	}
 	return nil
 }
 
-func rewriteCgoSource(source, output, build string, names map[string]string, macros map[string]bool, integerData []string, guards map[string]string, check bool) error {
+// rewriteCgoSource ports source to output. It omits each function that is a
+// key of replaced and marks it true.
+func rewriteCgoSource(source, output, build string, names map[string]string, macros map[string]bool, integerData []string, guards map[string]string, replaced map[string]bool, check bool) error {
 	fset := token.NewFileSet()
 	// Comments include C preambles and //export directives; none belong in the
 	// generated Go backend. The reference files retain all explanatory comments.
@@ -183,6 +201,17 @@ func rewriteCgoSource(source, output, build string, names map[string]string, mac
 		return err
 	}
 	astutil.DeleteImport(fset, file, "C")
+	decls := file.Decls[:0]
+	for _, decl := range file.Decls {
+		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil {
+			if _, ok := replaced[fn.Name.Name]; ok {
+				replaced[fn.Name.Name] = true
+				continue
+			}
+		}
+		decls = append(decls, decl)
+	}
+	file.Decls = decls
 	var rewriteErr error
 	astutil.Apply(file, func(cursor *astutil.Cursor) bool {
 		sel, ok := cursor.Node().(*ast.SelectorExpr)

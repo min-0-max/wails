@@ -16,14 +16,16 @@ import "C"
 func init() { C.native_init() }
 func callback(value C.int, data C.gpointer) { if value == C.FLAG { C.native_init() } }
 func atom() C.int { return C.ATOM }
+func handWritten() { C.native_init() }
 `
 	if err := os.WriteFile(source, []byte(input), 0600); err != nil {
 		t.Fatal(err)
 	}
 	names := map[string]string{"native_init": "_Cfunc_native_init", "int": "_Ctype_int", "gpointer": "_Ctype_gpointer", "FLAG": "_Ciconst_FLAG", "ATOM": "_Cmacro_ATOM"}
 	macros := map[string]bool{"ATOM": true}
+	replaced := map[string]bool{"handWritten": false}
 	generate := func(check bool) error {
-		return rewriteCgoSource(source, output, "linux && purego", names, macros, []string{"callback"}, map[string]string{"atom": "requireNative"}, check)
+		return rewriteCgoSource(source, output, "linux && purego", names, macros, []string{"callback"}, map[string]string{"atom": "requireNative"}, replaced, check)
 	}
 	if err := generate(false); err != nil {
 		t.Fatal(err)
@@ -36,6 +38,9 @@ func atom() C.int { return C.ATOM }
 		if !strings.Contains(string(data), want) {
 			t.Errorf("missing %q in generated source:\n%s", want, data)
 		}
+	}
+	if strings.Contains(string(data), "handWritten") || !replaced["handWritten"] {
+		t.Errorf("replaced function handWritten is in the generated source or not marked:\n%s", data)
 	}
 	if strings.Contains(string(data), `import "C"`) || strings.Contains(string(data), "void native_init") {
 		t.Fatal("generated source retains C dependency")
