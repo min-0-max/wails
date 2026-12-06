@@ -54,8 +54,9 @@ static gboolean webview_main_sync_trampoline(gpointer data) {
 
 // webview_invoke_on_main_sync schedules the Go callback identified by id on the
 // default GTK main context and blocks the calling thread until it has finished.
-// After the GTK loop has stopped it schedules nothing and returns FALSE, and
-// the caller decides whether the callback runs inline.
+// When run_if_disabled is false, it returns FALSE instead of running the
+// callback inline after the GTK loop has stopped. That is required for native
+// object releases that must never run on a worker goroutine during shutdown.
 //
 // WebKit2GTK objects may only be touched on the thread running the GTK main loop
 // (g_application_run). Asset-server responses are produced on worker goroutines,
@@ -66,7 +67,7 @@ static gboolean webview_main_sync_trampoline(gpointer data) {
 //
 // If the caller is already the main thread, g_main_context_invoke runs the
 // trampoline inline, so the wait completes immediately without deadlocking.
-static gboolean webview_invoke_on_main_sync(uintptr_t id) {
+static gboolean webview_invoke_on_main_sync(uintptr_t id, gboolean run_if_disabled) {
 	// The enabled-check and the g_main_context_invoke that acts on it must be
 	// atomic with respect to webview_disable_main_dispatch. Holding
 	// webview_dispatch_mu across both means a worker either schedules onto a live
@@ -78,7 +79,16 @@ static gboolean webview_invoke_on_main_sync(uintptr_t id) {
 	g_mutex_lock(&webview_dispatch_mu);
 	if (!webview_main_dispatch_enabled) {
 		g_mutex_unlock(&webview_dispatch_mu);
-		return FALSE;
+		if (!run_if_disabled) {
+			return FALSE;
+		}
+		// The GTK main loop has stopped: a scheduled source would never run. The
+		// loop is no longer iterating, so the cross-thread race that makes
+		// main-thread confinement necessary is gone — running the callback inline
+		// on the worker lets in-flight asset requests drain during shutdown
+		// instead of wedging. See #5631 (review question 5).
+		webviewMainThreadCallback(id);
+		return TRUE;
 	}
 
 	webviewMainSyncCall call;
@@ -113,37 +123,29 @@ var (
 )
 
 // invokeOnMainSync runs fn on the GTK main thread and blocks until it returns.
-// It is safe to call from any goroutine, including the main thread itself. On
-// the main-thread worker of the GTK 3 backend, which runs the Go code of the
-// main-thread steps, it runs fn directly.
+// It is safe to call from any goroutine, including the main thread itself.
 func invokeOnMainSync(fn func()) {
-	if onMainThreadWorker() {
-		fn()
-		return
-	}
-	id := registerMainThreadCallback(fn)
-	if C.webview_invoke_on_main_sync(C.uintptr_t(id)) == 0 {
-		// The GTK main loop has stopped: a scheduled source would never run. The
-		// loop is no longer iterating, so the cross-thread race that makes
-		// main-thread confinement necessary is gone — running the callback inline
-		// on the worker lets in-flight asset requests drain during shutdown
-		// instead of wedging. See #5631 (review question 5).
-		runMainThreadCallback(id)
-	}
+	mainSyncMu.Lock()
+	mainSyncNextID++
+	id := mainSyncNextID
+	mainSyncCallbacks[id] = fn
+	mainSyncMu.Unlock()
+
+	C.webview_invoke_on_main_sync(C.uintptr_t(id), C.gboolean(1))
 }
 
 // invokeOnMainSyncIfEnabled runs fn on the GTK main thread while the main loop
 // is active. It returns false after shutdown has disabled dispatch and leaves
 // fn uncalled, allowing callers that release native objects to avoid touching
-// them from a worker goroutine. On the main-thread worker of the GTK 3 backend
-// it runs fn directly.
+// them from a worker goroutine.
 func invokeOnMainSyncIfEnabled(fn func()) bool {
-	if onMainThreadWorker() {
-		fn()
-		return true
-	}
-	id := registerMainThreadCallback(fn)
-	if C.webview_invoke_on_main_sync(C.uintptr_t(id)) == 0 {
+	mainSyncMu.Lock()
+	mainSyncNextID++
+	id := mainSyncNextID
+	mainSyncCallbacks[id] = fn
+	mainSyncMu.Unlock()
+
+	if C.webview_invoke_on_main_sync(C.uintptr_t(id), C.gboolean(0)) == 0 {
 		mainSyncMu.Lock()
 		delete(mainSyncCallbacks, id)
 		mainSyncMu.Unlock()
@@ -162,23 +164,11 @@ func DisableMainThreadDispatch() {
 	C.webview_disable_main_dispatch()
 }
 
-// registerMainThreadCallback registers fn for runMainThreadCallback and returns
-// its identifier.
-func registerMainThreadCallback(fn func()) uintptr {
+//export webviewMainThreadCallback
+func webviewMainThreadCallback(id C.uintptr_t) {
 	mainSyncMu.Lock()
-	defer mainSyncMu.Unlock()
-	mainSyncNextID++
-	id := mainSyncNextID
-	mainSyncCallbacks[id] = fn
-	return id
-}
-
-// runMainThreadCallback runs the callback that invokeOnMainSync registered
-// under id.
-func runMainThreadCallback(id uintptr) {
-	mainSyncMu.Lock()
-	fn := mainSyncCallbacks[id]
-	delete(mainSyncCallbacks, id)
+	fn := mainSyncCallbacks[uintptr(id)]
+	delete(mainSyncCallbacks, uintptr(id))
 	mainSyncMu.Unlock()
 
 	if fn != nil {

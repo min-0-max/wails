@@ -4,14 +4,11 @@ package webview
 
 /*
 #cgo linux pkg-config: gtk+-3.0 webkit2gtk-4.1 libsoup-3.0 gio-unix-2.0
-#cgo CFLAGS: -I${SRCDIR}/../../mainthread
 
 #include "gtk/gtk.h"
 #include "webkit2/webkit2.h"
 #include "libsoup/soup.h"
 #include "gio/gunixinputstream.h"
-
-#include "webkit_linux_gtk3_forward.h"
 */
 import "C"
 
@@ -31,7 +28,7 @@ func webkit_uri_scheme_request_get_http_method(req *C.WebKitURISchemeRequest) st
 	// hop to the main thread. See mainthread_linux.go and issue #5631.
 	var method string
 	invokeOnMainSync(func() {
-		method = C.GoString(C.wailsMain_webkit_uri_scheme_request_get_http_method(req))
+		method = C.GoString(C.webkit_uri_scheme_request_get_http_method(req))
 	})
 	return strings.ToUpper(method)
 }
@@ -42,15 +39,15 @@ func webkit_uri_scheme_request_get_http_headers(req *C.WebKitURISchemeRequest) h
 	// state on the GTK main loop; this runs on a worker goroutine, so it must hop
 	// to the main thread. See mainthread_linux.go and issue #5631.
 	invokeOnMainSync(func() {
-		hdrs := C.wailsMain_webkit_uri_scheme_request_get_http_headers(req)
+		hdrs := C.webkit_uri_scheme_request_get_http_headers(req)
 
 		var iter C.SoupMessageHeadersIter
-		C.wailsMain_soup_message_headers_iter_init(&iter, hdrs)
+		C.soup_message_headers_iter_init(&iter, hdrs)
 
 		var name *C.char
 		var value *C.char
 
-		for C.wailsMain_soup_message_headers_iter_next(&iter, &name, &value) != 0 {
+		for C.soup_message_headers_iter_next(&iter, &name, &value) != 0 {
 			h.Add(C.GoString(name), C.GoString(value))
 		}
 	})
@@ -69,38 +66,38 @@ func webkit_uri_scheme_request_finish(req *C.WebKitURISchemeRequest, code int, h
 	// while WebKit took its ref on the main thread, splitting the stream's
 	// refcount across threads. See mainthread_linux.go and issue #5631.
 	invokeOnMainSync(func() {
-		stream := C.wailsMain_g_unix_input_stream_new(C.int(rFD), C.gboolean(1))
-		defer C.wailsMain_g_object_unref(C.gpointer(stream))
+		stream := C.g_unix_input_stream_new(C.int(rFD), C.gboolean(1))
+		defer C.g_object_unref(C.gpointer(stream))
 
-		resp := C.wailsMain_webkit_uri_scheme_response_new(stream, C.gint64(streamLength))
-		defer C.wailsMain_g_object_unref(C.gpointer(resp))
+		resp := C.webkit_uri_scheme_response_new(stream, C.gint64(streamLength))
+		defer C.g_object_unref(C.gpointer(resp))
 
 		cReason := C.CString(http.StatusText(code))
-		C.wailsMain_webkit_uri_scheme_response_set_status(resp, C.guint(code), cReason)
+		C.webkit_uri_scheme_response_set_status(resp, C.guint(code), cReason)
 		C.free(unsafe.Pointer(cReason))
 
 		cMimeType := C.CString(header.Get(HeaderContentType))
-		C.wailsMain_webkit_uri_scheme_response_set_content_type(resp, cMimeType)
+		C.webkit_uri_scheme_response_set_content_type(resp, cMimeType)
 		C.free(unsafe.Pointer(cMimeType))
 
 		// Ownership of hdrs is transferred to the response by
 		// webkit_uri_scheme_response_set_http_headers (transfer full), so we must
 		// not unref it here — doing so frees the headers while WebKit/libsoup still
 		// reference them, crashing in soup_message_headers_iter_next on render.
-		hdrs := C.wailsMain_soup_message_headers_new(C.SOUP_MESSAGE_HEADERS_RESPONSE)
+		hdrs := C.soup_message_headers_new(C.SOUP_MESSAGE_HEADERS_RESPONSE)
 		for name, values := range header {
 			cName := C.CString(name)
 			for _, value := range values {
 				cValue := C.CString(value)
-				C.wailsMain_soup_message_headers_append(hdrs, cName, cValue)
+				C.soup_message_headers_append(hdrs, cName, cValue)
 				C.free(unsafe.Pointer(cValue))
 			}
 			C.free(unsafe.Pointer(cName))
 		}
 
-		C.wailsMain_webkit_uri_scheme_response_set_http_headers(resp, hdrs)
+		C.webkit_uri_scheme_response_set_http_headers(resp, hdrs)
 
-		C.wailsMain_webkit_uri_scheme_request_finish_with_response(req, resp)
+		C.webkit_uri_scheme_request_finish_with_response(req, resp)
 	})
 	return nil
 }
@@ -111,7 +108,7 @@ func webkit_uri_scheme_request_get_http_body(req *C.WebKitURISchemeRequest) io.R
 	// thread. See mainthread_linux.go and issue #5631.
 	var stream *C.GInputStream
 	invokeOnMainSync(func() {
-		stream = C.wailsMain_webkit_uri_scheme_request_get_http_body(req)
+		stream = C.webkit_uri_scheme_request_get_http_body(req)
 	})
 	if stream == nil {
 		return http.NoBody
@@ -145,7 +142,7 @@ func (r *webkitRequestBody) Read(p []byte) (int, error) {
 	// Reading the WebKit-owned request body stream must happen on the GTK main
 	// loop thread; this runs on a worker goroutine. See issue #5631.
 	invokeOnMainSync(func() {
-		res = C.wailsMain_g_input_stream_read_all(r.stream, content, C.gsize(contentLen), &n, nil, &gErr)
+		res = C.g_input_stream_read_all(r.stream, content, C.gsize(contentLen), &n, nil, &gErr)
 	})
 	if res == 0 {
 		return 0, formatGError("stream read failed", gErr)
@@ -170,10 +167,10 @@ func (r *webkitRequestBody) Close() error {
 	// GObject tied to the GTK main loop; this runs on a worker goroutine, so it
 	// must hop to the main thread. See issue #5631.
 	invokeOnMainSync(func() {
-		if C.wailsMain_g_input_stream_close(r.stream, nil, &gErr) == 0 {
+		if C.g_input_stream_close(r.stream, nil, &gErr) == 0 {
 			err = formatGError("stream close failed", gErr)
 		}
-		C.wailsMain_g_object_unref(C.gpointer(r.stream))
+		C.g_object_unref(C.gpointer(r.stream))
 	})
 	r.stream = nil
 	return err
@@ -182,7 +179,7 @@ func (r *webkitRequestBody) Close() error {
 func formatGError(msg string, gErr *C.GError, args ...any) error {
 	if gErr != nil && gErr.message != nil {
 		msg += ": " + C.GoString(gErr.message)
-		C.wailsMain_g_error_free(gErr)
+		C.g_error_free(gErr)
 	}
 	return fmt.Errorf(msg, args...)
 }

@@ -39,15 +39,35 @@ func dlopenWebviewLib(names ...string) uintptr {
 	panic(fmt.Sprintf("wails: assetserver/webview: failed to load required library %s: %v", names[0], lastErr))
 }
 
+// webviewMainThreadFree lists the functions that mustRegisterWebviewFunc binds
+// for the calling thread, each with the reason it needs no main thread. Every
+// other function runs on the main thread once the application installs the
+// purego handoffs.
+//
+// g_main_context_invoke is not in the list: bound for the main thread, a call
+// from the worker, which runs while the main thread waits for it, runs the
+// trampoline on the main thread at once instead of adding a source that the
+// waiting main thread cannot dispatch, and a call from another goroutine runs
+// from a source of the default main context, as before.
+var webviewMainThreadFree = map[string]string{
+	"g_free": "the GLib allocator, which any thread may call",
+}
+
 // mustRegisterWebviewFunc binds fptr to the named symbol in lib, panicking if
 // the symbol is missing (same rationale as dlopenWebviewLib: pkg/application
-// validated the installed library versions before any request can arrive).
+// validated the installed library versions before any request can arrive). A
+// function of webviewMainThreadFree runs on the calling thread, and every
+// other function is bound with registerWebviewOnMainThread.
 func mustRegisterWebviewFunc(fptr any, lib uintptr, name string) {
 	sym, err := purego.Dlsym(lib, name)
 	if err != nil || sym == 0 {
 		panic(fmt.Sprintf("wails: assetserver/webview: failed to resolve required symbol %s: %v", name, err))
 	}
-	purego.RegisterFunc(fptr, sym)
+	if _, free := webviewMainThreadFree[name]; free {
+		purego.RegisterFunc(fptr, sym)
+		return
+	}
+	registerWebviewOnMainThread(fptr, sym)
 }
 
 var (

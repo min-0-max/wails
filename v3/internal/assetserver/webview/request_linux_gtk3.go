@@ -4,12 +4,9 @@ package webview
 
 /*
 #cgo linux pkg-config: gtk+-3.0 webkit2gtk-4.1 gio-unix-2.0
-#cgo CFLAGS: -I${SRCDIR}/../../mainthread
 
 #include "gtk/gtk.h"
 #include "webkit2/webkit2.h"
-
-#include "request_linux_gtk3_forward.h"
 */
 import "C"
 
@@ -45,7 +42,7 @@ func (r *request) URL() (string, error) {
 	// See mainthread_linux.go and issue #5631.
 	var uri string
 	invokeOnMainSync(func() {
-		uri = C.GoString(C.wailsMain_webkit_uri_scheme_request_get_uri(r.req))
+		uri = C.GoString(C.webkit_uri_scheme_request_get_uri(r.req))
 	})
 	return uri, nil
 }

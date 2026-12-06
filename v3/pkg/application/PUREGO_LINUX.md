@@ -9,15 +9,9 @@ instead of compiling C via cgo.
 
 ```sh
 CGO_ENABLED=0 go build -tags purego ./...       # GTK4 + WebKitGTK 6.0
+CGO_ENABLED=0 go build -tags purego,gtk3 ./...  # GTK3 + WebKit2GTK 4.1 (legacy)
 CGO_ENABLED=1 go build ./...                    # the cgo backend (default)
-CGO_ENABLED=1 go build -tags gtk3 ./...         # cgo GTK3 + WebKit2GTK 4.1
 ```
-
-GTK3 builds only with cgo. Its main thread runs no Go code: every GTK, GDK and
-WebKit call of the Go code runs on the main thread through a C forward while a
-worker thread runs the Go code, and a purego callback would run Go code on the
-main thread. A build with the `purego` and `gtk3` tags fails with that reason
-(`internal/buildguard`).
 
 The purego backend is experimental and opt-in, as on macOS: every purego Linux
 file carries `purego` and every cgo Linux file `!purego`, so exactly one backend
@@ -57,6 +51,39 @@ since no C toolchain or Linux sysroot is involved.
 - The signal-handler fix (SA_ONSTACK re-application, issue #5527, including
   the deliberate SIGUSR1 exemption for JavaScriptCore's GC) is preserved by
   calling libc `sigaction` through purego.
+
+## Main thread of the GTK3 build
+
+JavaScriptCore suspends each thread that a virtual machine of the process
+registered with a signal whose handler it installs without `SA_ONSTACK`. On a
+goroutine stack the handler does not suspend the thread, and the collector
+sends the signal again. WebKitGTK registers the main thread of the UI process,
+so no Go code may run on the main thread while a web view exists.
+
+The purego GTK3 build meets this when the application installs a run loop and
+a worker query (`LinuxOptions.RunLoop` and `LinuxOptions.WorkerQuery`) together
+with the two handoffs of the purego replacement (`purego.SetHandoff`):
+
+- `bindGTK3Symbol` and `mustRegisterWebviewFunc` bind every function with
+  `purego.RegisterFuncHandoff`, except the functions of `gtk3MainThreadFree`
+  and `webviewMainThreadFree`, which state why they run on the calling
+  thread. The call handoff runs each call on the main thread.
+- The callback handoff runs each purego callback that the main thread enters
+  on the worker while the main thread waits, so a signal handler still answers
+  synchronously.
+- `appRun` calls the run loop in place of `g_application_run`. The run loop
+  runs the loop, calls its `ended` function, which starts the end of the
+  application on a goroutine that ends the process, and keeps the main thread
+  in C, so `App.Run` does not return.
+- `isOnMainThread` counts the worker that the worker query names as the main
+  thread of Wails, so `InvokeSync` and `InvokeAsync` run inline on it.
+
+The handoff exists in the purego replacement only, on linux/amd64 and
+linux/arm64, so the main module of an application of this build replaces
+`github.com/ebitengine/purego` with it, as `v3/go.mod` does. Without the
+options the purego GTK3 build runs Go code on the main thread, as upstream
+does. The cgo builds and the purego GTK4 build do not meet the rule, and they
+refuse the two options.
 
 ## Runtime requirements and capability guards
 

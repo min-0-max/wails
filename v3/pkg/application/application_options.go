@@ -399,6 +399,34 @@ type LinuxOptions struct {
 	//
 	// See: https://docs.gtk.org/gio/type_func.Application.id_is_valid.html
 	ApplicationID string
+
+	// RunLoop is the address of a C function
+	//
+	//	int run(int (*loop)(GApplication *, int, char **), GApplication *application,
+	//	        int argc, char **argv, void (*ended)(int status))
+	//
+	// that runs the GTK main loop of the purego GTK3 build on linux/amd64 and
+	// linux/arm64. Run calls it on the main thread in place of
+	// g_application_run, with g_application_run as loop. It calls loop, then
+	// calls ended with the status of loop and keeps the main thread in C until
+	// the process ends; it does not return. ended starts the end of the
+	// application on a goroutine, which releases the application, shuts the
+	// services down and ends the process with the status, so Run does not
+	// return.
+	//
+	// RunLoop and WorkerQuery are set together, and the application installs
+	// them with the handoffs of the purego replacement (purego.SetHandoff), so
+	// that a callback that GTK enters on the main thread runs on a worker
+	// thread and a toolkit call of Go runs on the main thread. With neither,
+	// Run calls g_application_run on the main thread. Other builds refuse them.
+	RunLoop uintptr
+
+	// WorkerQuery is the address of a C function bool is_worker(void) that
+	// reports whether the calling thread is the worker thread that runs the Go
+	// code of the callbacks of the main thread. isOnMainThread counts that
+	// thread as the main thread of Wails, so InvokeSync and InvokeAsync run
+	// their function inline on it. See RunLoop.
+	WorkerQuery uintptr
 }
 
 /********* iOS Options *********/

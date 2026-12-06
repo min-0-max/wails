@@ -102,6 +102,9 @@ func newPlatformApp(parent *App) *linuxApp {
 	if err != nil {
 		parent.error("invalid Linux.ApplicationID: %w; falling back to %q", err, appID)
 	}
+	if err := installLinuxMainThread(parent.options.Linux); err != nil {
+		Fatal("%v", err)
+	}
 
 	app := &linuxApp{
 		parent:      parent,
