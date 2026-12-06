@@ -57,8 +57,15 @@ func main() {
 	output := flag.String("out", "", "generated Go file")
 	clang := flag.String("clang", "clang", "Clang executable")
 	check := flag.Bool("check", false, "fail if the checked-in output differs")
+	cgoManifest := flag.String("cgo-manifest", "", "mechanically port existing CGo source using compiler-derived ABI declarations")
 	flag.Parse()
-	if err := run(*manifestPath, *output, *clang, *check); err != nil {
+	var err error
+	if *cgoManifest != "" {
+		err = portCgo(*cgoManifest, *check)
+	} else {
+		err = run(*manifestPath, *output, *clang, *check)
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "puregogen:", err)
 		os.Exit(1)
 	}

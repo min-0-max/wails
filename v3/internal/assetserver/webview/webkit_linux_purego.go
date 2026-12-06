@@ -92,7 +92,7 @@ func ensureWebviewLibs() {
 
 		libGObject := dlopenWebviewLib("libgobject-2.0.so.0", "libgobject-2.0.so")
 		libGio := dlopenWebviewLib("libgio-2.0.so.0", "libgio-2.0.so")
-		libWebKit := dlopenWebviewLib("libwebkitgtk-6.0.so.4")
+		libWebKit := dlopenWebviewLib(puregoWebKitLibrary)
 		libSoup := dlopenWebviewLib("libsoup-3.0.so.0", "libsoup-3.0.so")
 
 		mustRegisterWebviewFunc(&g_free, webviewLibGLib, "g_free")

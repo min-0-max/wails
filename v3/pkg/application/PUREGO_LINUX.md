@@ -9,15 +9,9 @@ instead of compiling C via cgo.
 
 ```sh
 CGO_ENABLED=0 go build -tags purego ./...       # GTK4 + WebKitGTK 6.0
+CGO_ENABLED=0 go build -tags purego,gtk3 ./...  # GTK3 + WebKit2GTK 4.1 (legacy)
 CGO_ENABLED=1 go build ./...                    # the cgo backend (default)
-CGO_ENABLED=1 go build -tags gtk3 ./...         # cgo GTK3 + WebKit2GTK 4.1
 ```
-
-GTK3 builds only with cgo. Its main thread runs no Go code: every GTK, GDK and
-WebKit call of the Go code runs on the main thread through a C forward while a
-worker thread runs the Go code, and a purego callback would run Go code on the
-main thread. A build with the `purego` and `gtk3` tags fails with that reason
-(`internal/buildguard`).
 
 The purego backend is experimental and opt-in, as on macOS: every purego Linux
 file carries `purego` and every cgo Linux file `!purego`, so exactly one backend
